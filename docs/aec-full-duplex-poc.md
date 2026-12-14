@@ -101,6 +101,8 @@ ESP-SR 官方文档给出的 `AEC_MODE_FD_LOW_COST` 参考值（16kHz、单通�
 
 ## 8. 状态
 
+> 到货总流程见 `docs/hardware-arrival-test-plan.md`；本节是 AEC 专项部分。
+
 - ⬜ 待硬件到货后，在 xiaozhi 固件分支实现软件参考 AEC POC。
 - ⬜ 先本地 WAV 回放测试，再接 Realtime Gateway。
 - ⬜ 记录整机 CPU/RAM/heap 与测试矩阵结果。

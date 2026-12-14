@@ -2,7 +2,8 @@
 
 > 当前入口文档。方案基线：[`docs/esp32-ai-realtime-device-solution-v1.2.1.md`](docs/esp32-ai-realtime-device-solution-v1.2.1.md)；
 > 硬件采购：[`docs/hardware-procurement.md`](docs/hardware-procurement.md)；云端选型：[`docs/cloud-model-selection.md`](docs/cloud-model-selection.md)；
-> AEC/全双工 POC：[`docs/aec-full-duplex-poc.md`](docs/aec-full-duplex-poc.md)；任务状态：[`docs/dev-tasks.md`](docs/dev-tasks.md)。
+> AEC/全双工 POC：[`docs/aec-full-duplex-poc.md`](docs/aec-full-duplex-poc.md)；到货测试流程：[`docs/hardware-arrival-test-plan.md`](docs/hardware-arrival-test-plan.md)；
+> 任务状态：[`docs/dev-tasks.md`](docs/dev-tasks.md)。
 
 ## 1. 背景与目标
 
@@ -200,7 +201,7 @@ launchctl load ~/Library/LaunchAgents/com.xiaozhi.gateway.plist
 - **AEC/全双工**：无 codec 回采，但可用 ESP-SR 软件参考 AEC（`AEC_MODE_FD_LOW_COST`）；先做 POC，
   效果不足再换带 codec 回采的板。详见 [`docs/aec-full-duplex-poc.md`](docs/aec-full-duplex-poc.md)。
 - **摄像头**：该套件无 FPC 摄像头座，不能直接接；视频留到产品阶段换 CAM 板。
-- **到货步骤**：
+- **到货步骤**（完整版见 [`docs/hardware-arrival-test-plan.md`](docs/hardware-arrival-test-plan.md)）：
   1. 按商家 44 引脚教程接线；`esptool flash_id` 看 Flash；`idf.py monitor` 看启动日志里的板型名和 PSRAM。
   2. 可选：先烧卖家 `merged-binary.bin` 验证硬件；再 `erase_flash` 烧自建 `bread-compact-wifi` 固件。
   3. 2.4GHz 配网 → 验证 OTA/WS → 进入 P3 真机验证。
@@ -226,7 +227,8 @@ tests/              # 单元 + E2E 闭环（36 项）
 deploy/             # setup-mini / fetch-models / gen-certs / launchd plist
 docs/
   esp32-ai-realtime-device-solution-v1.2.1.md   # 方案基线（§6.1 硬件建议已被 2026-12-14 采购决定取代）
-  hardware-procurement.md                       # 当前硬件路线、99 元套件、采购链接、到货步骤
+  hardware-procurement.md                       # 当前硬件路线、面包板套件、接线、卖家固件、到货步骤
+  hardware-arrival-test-plan.md                 # 到货测试流程：开箱/接线/刷机/配网/语音/AEC/长稳
   aec-full-duplex-poc.md                        # 软件参考 AEC / 全双工 POC 计划与测试矩阵
   cloud-model-selection.md                      # 百炼/豆包模型类别、计费、免费额度
   dev-tasks.md                                  # 任务分解与状态
@@ -238,6 +240,8 @@ docs/
 ## 10. 下一步
 
 **已完成（2026-12-14）**：P0 代码修复——Doubao 区间计费、日预算硬熔断 + 重启恢复、Activation challenge 校验；36 项测试。
+
+**到货后按 [`docs/hardware-arrival-test-plan.md`](docs/hardware-arrival-test-plan.md) 执行**，顺序如下：
 
 1. **收货/验货**：按 BOM 核对；按商家 44 引脚教程接线（INMP441 注意方向）。
 2. **确认板型/引脚**：板型已确认 `bread-compact-wifi`；跑 `esptool flash_id` + `idf.py monitor`。

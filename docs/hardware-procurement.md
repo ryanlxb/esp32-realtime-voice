@@ -274,3 +274,4 @@ idf.py -p /dev/cu.usbmodemXXXX flash monitor
 
 - **已下单 ¥78.5，待到货**；INMP441 排针焊接、USB 数据线是否包含到货核对。
 - 板型已确认 `bread-compact-wifi`（128×32 OLED）；无需自定义 board config。
+- 到货后按 `docs/hardware-arrival-test-plan.md` 执行（开箱 → 接线 → 刷机 → 配网 → 语音 → AEC → 长稳）。
