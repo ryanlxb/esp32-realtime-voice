@@ -78,8 +78,10 @@
 | 3.1 | 确认载板板型/引脚/固件版本；索取原理图/源码 | ⬜（待收货） | 与 P1-1.2 合并执行 |
 | 3.1a | 按实际板型构建 xiaozhi 固件，`CONFIG_OTA_URL` 指向自建 Gateway；烧录 | ⬜ | `http://<mini-LAN-IP>:8000/xiaozhi/ota/` |
 | 3.1b | 2.4GHz WiFi 配网（设备热点 + 网页/卖家教程）；验证 OTA/WS | ⬜ | ESP32-S3 不支持 5GHz；设备与 mini 同 LAN |
-| 3.2 | C-10：realtime 路径 AI 播音期间持续采集（抓包） | ⬜ | 当前硬件为 Simplex，无硬件 AEC 参考；先按半双工验证 |
-| 3.3 | AEC/弱网/重连/静音保活真机验证；VAD 定参 | ⬜ | 半双工兜底；AEC 需 Gateway 侧或换板 |
+| 3.2 | C-10：realtime 路径 AI 播音期间持续采集（抓包） | ⬜ | 当前硬件无 codec 回采；用软件 PCM 参考 AEC 验证持续采集 |
+| 3.3a | 软件参考 AEC POC（ESP-SR `AEC_MODE_FD_LOW_COST`；16k/32ms；播放 PCM 参考；对齐/重采样） | ⬜（待收货） | 见 `docs/aec-full-duplex-poc.md` |
+| 3.3b | AEC 测试矩阵（静音/正常/低声/高音量/连续 100 次插话；ERLE/近端损伤/CPU/RAM） | ⬜ | 验收门槛见 POC 文档 |
+| 3.3 | 弱网/重连/静音保活真机验证；VAD 定参 | ⬜ | AEC POC 通过后继续 |
 | 3.4 | 8h+24h soak、heap/最大连续块/DMA 内存监控 | ⬜ | |
 | 3.5 | 版本冻结清单（commit SHA/lock/板卡版本） | ⬜ | 记录卖家固件版本与载板 revision |
 

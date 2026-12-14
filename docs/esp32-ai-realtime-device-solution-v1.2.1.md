@@ -14,7 +14,7 @@
 
 | 目标 | 结论 | 边界条件 |
 |---|---|---|
-| **实时语音对话** | **技术路线成立**。ESP32-S3（8MB PSRAM）+ 国内端到端 Realtime API，在良好 WiFi 与正确 AEC 硬件配置下，**有望实现接近手机 App 的实时语音交互体验**。P50 ≤1.0s、P95 ≤1.8s、本地打断 P95 ≤50ms 为**优化目标而非已验证结论** | 语音稳定上行 ≥1Mbps；AEC 参考信号；VAD 需调优；**全双工依赖固件 realtime 音频路径 + AEC 硬件，必须真机验证（§4.3，附录 C-10）**；Gateway 转码链路计入延迟预算（§5.2） |
+| **实时语音对话** | **技术路线成立**。ESP32-S3（8MB PSRAM）+ 国内端到端 Realtime API，在良好 WiFi 与正确 AEC 参考配置下，**有望实现接近手机 App 的实时语音交互体验**。P50 ≤1.0s、P95 ≤1.8s、本地打断 P95 ≤50ms 为**优化目标而非已验证结论** | 语音稳定上行 ≥1Mbps；AEC 参考信号（硬件回采或软件 PCM 参考）；VAD 需调优；**全双工依赖固件 realtime 音频路径 + AEC 参考，必须真机验证（§4.3，附录 C-10）**；Gateway 转码链路计入延迟预算（§5.2） |
 | **视频能力** | **AI 摄像头视觉交互**：≤2FPS 抽帧 + 语音联合理解物品/环境/场景。**不等价于 25–30FPS 传统视频电话，不以此宣传** | 视频稳定上行 ≥3Mbps（工程验收线）；**Qwen 图像须在本轮 speech_stopped 前发送、compact 须首段音频前配置且不可改** → 视觉开启以"物理按键预开"为主流程（§4.7）；S3 采集/缓存/Base64/上行联合压测（C-7） |
 | **成本（30 分钟/天基准）** | 硬件一次性 **¥99（2026-12-14 实际采购的半成品套件）**；原估算 DIY ¥96–320 / 官方板 ¥329–399；**豆包语音 900 分钟/月基准预计 ¥180（按量线性，无封顶）**；**Qwen 语音规划区间 ≈¥30–160/月（会话长度与轮次敏感，长会话稳态偏保守）**；服务器 ¥0–100/月 | 全部以 `response.done.usage` 分项实测 + 控制台对账为准（§3.4）；**图像 token 无文档化 usage 分项字段，按规则估算 + 账单对账（§4.9）** |
 | **模型决策** | **双轨 A/B，不预设首选**：Qwen3.8-Omni-Flash-Realtime 与豆包 Seed-Realtime-1.0 同条件压测（首响/打断/四臂 VAD + usage 账单）定主备 | 第 1 周零成本：PC 端压测 + xiaozhi 官方固件接 xiaozhi.me |
@@ -231,7 +231,7 @@ ESP32 启动
 
 ### 4.3 全双工路径与设备状态机（v1.2.1 新增，P0 级）
 
-**问题**：xiaozhi 标准状态机 `Listening →(tts start)→ Speaking（停麦）→(tts stop)→ Listening` 是半双工。README 声明"AEC 硬件 + 端到端 Realtime 支持全双工"，`listen.mode` 定义了 `realtime`，但**不能仅凭字段假定所有固件配置都持续采集**。
+**问题**：xiaozhi 标准状态机 `Listening →(tts start)→ Speaking（停麦）→(tts stop)→ Listening` 是半双工。README 声明"AEC 参考 + 端到端 Realtime 支持全双工"，`listen.mode` 定义了 `realtime`，但**不能仅凭字段假定所有固件配置都持续采集**。
 
 **要求**：
 1. 确认固件 realtime 音频路径：AI 播放期间麦克风持续采集、AFE 持续 AEC、Opus 持续上行；Gateway 在 realtime 会话中不得以 tts start/stop 切断采集。
@@ -458,7 +458,7 @@ T首响 = T末帧积累+上行 + T_Gateway上行转码 + T_VAD判停 + T_模型�
 | 层 | 选型 |
 |---|---|
 | SDK | **ESP-IDF v6.0.1+，锁定 release/v6.1 的具体 commit**（5.x 不支持；S31 需 6.1） |
-| 语音前端 | ESP-SR 2.4.x（WakeNet/MultiNet/AFE）；`CONFIG_USE_SERVER_AEC` 等编译配置与板型匹配 |
+| 语音前端 | ESP-SR 2.4.x（WakeNet/MultiNet/AFE）；`CONFIG_USE_SERVER_AEC` 等编译配置与板型匹配；无 codec 回采时可用软件 PCM 参考（ESP-SR `AEC_MODE_FD_LOW_COST`），见 `docs/aec-full-duplex-poc.md` |
 | 编解码 | libopus（xiaozhi 已集成）；`OPUS_FRAME_DURATION_MS` 默认 60ms（转码延迟优化时评估 20/40ms） |
 | 传输 | esp_websocket_client + mbedTLS；cJSON（PSRAM 钩子）+ base64 |
 | 音频 | I2S DMA 双缓冲；设备解码后按输出采样率重采样（协议已支持 24k 下行） |
@@ -538,7 +538,7 @@ T首响 = T末帧积累+上行 + T_Gateway上行转码 + T_VAD判停 + T_模型�
 | **双向转码延迟/错误** | 首响超标、杂音/变速 | §4.2 显式链路 + §5.2 预算 + 打点；24k 下行 Opus（设备重采样）；帧长优化 |
 | 内部 SRAM 不足/碎片 | 崩溃断流 | R8 PSRAM 强制；PSRAM 钩子；空闲/最大连续块/DMA 内存监控；heap poison |
 | WiFi 抖动/2.4G 拥塞 | 卡顿 | 自适应抖动；FEC/DTX；降级链；双频/以太网备选 |
-| 回声啸叫/自打断 | 体验崩坏 | AEC 参考对齐；物理隔离；音量上限；半双工兜底；首板 AEC 配置明确 |
+| 回声啸叫/自打断 | 体验崩坏 | AEC 参考对齐（硬件回采或软件 PCM 参考）；ESP-SR `AEC_MODE_FD_LOW_COST`；物理隔离；音量上限；半双工兜底；首板 AEC 配置明确 |
 | 硬件版本错配（Korvo V3.1↔V3.0 配置） | 买错板 | C-3 清单前置；无法确认选 BOX-3 |
 | 厂商事件语义差异 | 残留播放/漏计费 | 归一化事件层；取消即 flush；用量以最终 usage 事件为准；Qwen 取消语义 C-1 实测 |
 | **图像 usage 无分项字段** | 成本统计失真 | 音频/文本用实际字段；图像按规则估算 + 账单对账；不重复累加（§4.9） |

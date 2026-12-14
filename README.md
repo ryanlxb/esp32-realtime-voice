@@ -2,7 +2,7 @@
 
 > 当前入口文档。方案基线：[`docs/esp32-ai-realtime-device-solution-v1.2.1.md`](docs/esp32-ai-realtime-device-solution-v1.2.1.md)；
 > 硬件采购：[`docs/hardware-procurement.md`](docs/hardware-procurement.md)；云端选型：[`docs/cloud-model-selection.md`](docs/cloud-model-selection.md)；
-> 任务状态：[`docs/dev-tasks.md`](docs/dev-tasks.md)。
+> AEC/全双工 POC：[`docs/aec-full-duplex-poc.md`](docs/aec-full-duplex-poc.md)；任务状态：[`docs/dev-tasks.md`](docs/dev-tasks.md)。
 
 ## 1. 背景与目标
 
@@ -192,6 +192,9 @@ launchctl load ~/Library/LaunchAgents/com.xiaozhi.gateway.plist
 - **摄像头**：该板**无 FPC 摄像头座**，不能直接接；S3 的 DVP 需要约 16–18 根飞线 + 24P 转接板，
   且小智的 `bread-compact-wifi-s3cam` 是另一套硬件（CAM 板 + OV3660 + ST7789，音频引脚不同）。
   视频留到产品阶段换 CAM 板。
+- **AEC/全双工**：无 codec 回采，但可用 ESP-SR **软件参考 AEC**（`AEC_MODE_FD_LOW_COST`，16kHz/32ms，
+  1 麦 + 1 参考；模块约 30.9KB 内部 RAM + 90KB PSRAM、6.28ms/帧、19.6% CPU）。先做 POC，
+  效果不足再换带 codec 回采的板。详见 [`docs/aec-full-duplex-poc.md`](docs/aec-full-duplex-poc.md)。
 - **到货步骤**：
   1. `esptool flash_id` 看 Flash；`idf.py monitor` 看启动日志里的板型名和 PSRAM。
   2. 向卖家要**板型名/原理图/引脚表**（自定义载板必需）。
@@ -220,6 +223,7 @@ deploy/             # setup-mini / fetch-models / gen-certs / launchd plist
 docs/
   esp32-ai-realtime-device-solution-v1.2.1.md   # 方案基线（§6.1 硬件建议已被 2026-12-14 采购决定取代）
   hardware-procurement.md                       # 当前硬件路线、99 元套件、采购链接、到货步骤
+  aec-full-duplex-poc.md                        # 软件参考 AEC / 全双工 POC 计划与测试矩阵
   cloud-model-selection.md                      # 百炼/豆包模型类别、计费、免费额度
   dev-tasks.md                                  # 任务分解与状态
   reference-simultaneous-translation.md         # 同传调研（归档，非当前目标）
@@ -234,6 +238,7 @@ docs/
 1. **收货/验货**：按 BOM 核对；按卖家教程焊 MAX98357 + INMP441。
 2. **确认板型/引脚**：向卖家要原理图/引脚表；跑 `esptool flash_id` + `idf.py monitor`。
 3. **刷机/配网**：按实际板型构建固件，`CONFIG_OTA_URL` 指向 mini；2.4GHz 配网；验证 OTA/WS。
-4. **P3 真机验证**：AEC/弱网/重连/静音保活/VAD 定参；8h+24h soak；记录首响/打断/内存。
+4. **P3 真机验证**：先做软件参考 AEC POC（见 [`docs/aec-full-duplex-poc.md`](docs/aec-full-duplex-poc.md)），
+   再验证弱网/重连/静音保活/VAD 定参；8h+24h soak；记录首响/打断/内存。
 5. **P0 云端 A/B**：申请百炼/火山语音 Key，demo 页同页对比 local/doubao/qwen，定主备。
 6. **P4 视频**：当前套件不做；产品阶段换 CAM 板再评估（成本、带宽、儿童隐私）。

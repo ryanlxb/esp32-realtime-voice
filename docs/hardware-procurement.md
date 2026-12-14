@@ -83,7 +83,7 @@
 
 ## 3. 已知限制
 
-- **没有硬件回声参考**。`bread-compact-wifi` 用 Simplex I2S + `NoAudioCodecSimplex`，没有 codec 回采。"AI 说话时随时插话"不能靠设备端 AEC：要么 Gateway 做服务端 AEC（未实现），要么先按半双工用（按 BOOT 说话 → 听完 → 再说）。方案 v1.2.1 的 C-10 也把这项列为待真机验证。
+- **没有硬件 codec 回采，但可以做软件参考 AEC**。`bread-compact-wifi` 用 Simplex I2S + `NoAudioCodecSimplex`，没有 codec 回采；但 ESP-SR 的 AEC 接口接受 `mic` + `ref` 两路输入，`ref` 可以由固件复制**最终播放 PCM**提供（软件参考）。官方 `AEC_MODE_FD_LOW_COST`：16kHz、32ms 帧、1 麦 + 1 参考，模块本身约 30.9KB 内部 RAM + 90KB PSRAM、6.28ms/32ms 帧、19.6% CPU（仅 AEC 模块，不含 WiFi/Opus/整机）。**先做软件 AEC POC，效果不足再换带 codec 回采的板子**；不能把它当成“设备端 AEC 不可能”。POC 计划见 `docs/aec-full-duplex-poc.md`；C-10（播放期间持续采集）仍需真机验证。
 - **家里的蓝牙音箱用不了**。S3 只有 BLE，没有经典蓝牙；小智固件也没有蓝牙音频输出。S31 硬件有经典蓝牙，但固件 v2.6.0 里没有蓝牙音频相关实现。
 - **只支持 2.4GHz WiFi**。设备、MacBook、mini 要在同一网段。
 
