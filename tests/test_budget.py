@@ -54,9 +54,13 @@ class _FakeProvider:
 
     def __init__(self):
         self.cancelled = 0
+        self.mute_calls = []
 
     async def cancel_response(self):
         self.cancelled += 1
+
+    async def set_mute(self, muted):
+        self.mute_calls.append(muted)
 
 
 async def test_mid_session_response_blocked_when_budget_exceeded(tmp_path):
@@ -95,3 +99,17 @@ async def test_mid_session_local_not_blocked_by_cloud_budget(tmp_path):
     assert not sess._budget_blocked
     assert sess.model == "RESPONDING"
     assert sess._speaking
+
+
+async def test_listen_stop_sends_mute(tmp_path):
+    cfg = Config(provider="doubao", doubao_api_key="dummy",
+                 log_dir=tmp_path / "logs", data_dir=tmp_path / "data")
+    meter = UsageMeter(cfg.log_dir, cfg.daily_budget_cny)
+    sess = DeviceSession(_FakeWS(), cfg, "s1", meter, lambda c, e: None)
+    fake = _FakeProvider()
+    sess.provider = fake
+
+    await sess.on_text({"type": "listen", "state": "start"})
+    await sess.on_text({"type": "listen", "state": "stop"})
+
+    assert fake.mute_calls == [False, True]

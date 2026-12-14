@@ -27,7 +27,7 @@
 
 **已验证（2026-12-13，mini）**：
 
-- 测试：**36 项**（MBP `34 passed, 2 skipped`，本地 E2E 自动跳过；mini 本地 E2E 需重跑，上次 23/23）。
+- 测试：**43 项**（MBP `41 passed, 2 skipped`，本地 E2E 自动跳过；mini 本地 E2E 需重跑，上次 23/23）。
 - 热态首响 **~1.5s**、冷启动 **~3.2s**（含 LLM 权重加载）、本地打断停止 **~0ms**、打断后二轮应答正常。
 - 本地模式 usage 全 0（API 费用 ¥0）；空闲 180s 自动卸载 ASR/TTS/LLM。
 - 局域网：MBP 经 `https://<mini-LAN-IP>:8443/healthz` 与 `/providers` 验证通过。
@@ -84,12 +84,12 @@ ESP32-S3 设备（xiaozhi 固件）        自建 Gateway（Mac mini M4）      
 |---|---|---|
 | 芯片 | **ESP32-S3**（不是 S31） | 面包板/成品生态成熟；S31 仍是 preview，资料少 |
 | 模组 | **N16R8**（16MB Flash / 8MB PSRAM） | 已确认；满足 xiaozhi 固件与后续资源 |
-| 硬件 | **99 元半成品套件** | DevKitC-1 N16R8 + 自定义载板 + MAX98357/INMP441（未焊）+ 0.91" OLED + 600mAh 电池 |
-| 固件 | **xiaozhi-esp32 v2.6.0** | 板型待确认（卖家载板）；OTA URL 指向 mini |
+| 硬件 | **¥78.5 面包板套件（已下单）** | DevKitC-1 N16R8 + MAX98357A + INMP441 + 0.91" 128×32 OLED + 面包板/杜邦线 |
+| 固件 | **xiaozhi-esp32 v2.6.0** | 板型 **`bread-compact-wifi`**（128×32）；OTA URL 指向 mini |
 | Gateway | Python **aiohttp + opuslib** | 轻量 ~150MB；mini 7×24 常驻 |
 | 部署 | **Mac mini M4 16GB + launchd** | 服务器 ¥0；仅局域网 |
 | 语音模型 | **云端 Realtime 为主，本地级联兜底** | 豆包体验候选 / 千问成本候选；P0 A/B 待 Key |
-| 视频 | **当前不做** | 99 元板无 FPC 座；P4 换 CAM 板 |
+| 视频 | **当前不做** | 当前面包板套件无 FPC 座；P4 换 CAM 板 |
 
 ## 6. 已实现（P2 / P2-L）
 
@@ -111,9 +111,10 @@ ESP32-S3 设备（xiaozhi 固件）        自建 Gateway（Mac mini M4）      
 **尚未实现（后续阶段）**：真实厂商 Key 联调（P0）、真机 AEC/DMA/弱网（P3，待收货）、三层 Session 持久化与摘要重建、
 生产安全加固、视频帧链路（P4，需换板）。
 
-**2026-12-14 P0 修复**：Doubao 改为区间计费（不再每轮重复累计）、日预算硬熔断（付费 provider 新会话返回 402，
-重启从 `usage.jsonl` 恢复当天累计）、Activation challenge 非空/一次性/过期；新增 13 项测试。
-P1 的 PCM 尾帧、队列上限、`mute` 停止、每轮首响打点仍未修。
+**2026-12-14 P0 修复**：Doubao 区间计费 + 视频活动区间（重复 settle 不再多算）、日预算硬熔断（付费 provider
+新会话返回 402，重启从 `usage.jsonl` 恢复当天累计）、Activation challenge 非空/一次性/过期、
+`listen.stop` 发送 mute、Qwen 取消按 `response_id` 关联；新增 20 项测试（当前 43 项）。
+P1 的 PCM 尾帧、队列上限、每轮首响打点仍未修。
 
 ## 7. 快速开始
 
@@ -125,7 +126,7 @@ python3 -m pip install -r requirements.txt
 # 2. 生成语音测试素材（macOS 用 say+afconvert；其他平台自动退化为音调）
 python3 scripts/gen_fixtures.py
 
-# 3. 离线闭环测试（36 项；MBP 上本地 E2E 自动 skip）
+# 3. 离线闭环测试（43 项；MBP 上本地 E2E 自动 skip）
 python3 -m pytest tests/ -q
 
 # 4. 启动 Gateway（默认 mock 提供方，无需任何 Key）
@@ -191,9 +192,10 @@ launchctl load ~/Library/LaunchAgents/com.xiaozhi.gateway.plist
   400 孔面包板 ×2、140 条杜邦线、6×5×5 轻触开关 ×10。
 - **固件板型**：官方 **`bread-compact-wifi`**（128×32 OLED），引脚与官方教程一致。
 - **接线**：INMP441 VDD/GND/WS/SCK/SD/L/R → 3V3/GND/GPIO4/GPIO5/GPIO6/GND；
-  MAX98357A VIN/GND/DIN/BCLK/LRC → 3V3（商家图，官方常用 5V）/GND/GPIO7/GPIO15/GPIO16；
+  MAX98357A VIN/GND/DIN/BCLK/LRC → 3V3（商家图）/5V（官方教程，先核实模块规格）/GND/GPIO7/GPIO15/GPIO16；
   OLED VCC/GND/SDA/SCL → 3V3/GND/GPIO41/GPIO42；音量键 GPIO40/39；BOOT GPIO0。
 - **INMP441 方向**：按商家 PDF 的“传感器朝上/朝下”对应接线图；接反会无声/噪声。
+- **功放供电**：商家图 3.3V，官方教程 5V；先核实模块规格。不要用降压实 AEC，音量用数字音量/增益控制。
 - **卖家固件**：官方 xiaozhi **v0.3.0 WiFi** 版，OTA `https://api.tenclass.net/xiaozhi/ota/`；
   要连我们的 Gateway，必须自建 `bread-compact-wifi` 固件，把 `CONFIG_OTA_URL` 指向
   `http://<mini-LAN-IP>:8000/xiaozhi/ota/`。刷前建议 `esptool erase_flash` 清 NVS 里的 `wifi.ota_url`。
@@ -223,7 +225,7 @@ gateway/            # 轻量 Realtime Gateway（aiohttp + opuslib）
   providers/        # mock / local / doubao / qwen
 simulator/          # PC xiaozhi 设备模拟器（播放游标 + barge-in）
 scripts/            # 测试素材生成
-tests/              # 单元 + E2E 闭环（36 项）
+tests/              # 单元 + E2E 闭环（43 项）
 deploy/             # setup-mini / fetch-models / gen-certs / launchd plist
 docs/
   esp32-ai-realtime-device-solution-v1.2.1.md   # 方案基线（§6.1 硬件建议已被 2026-12-14 采购决定取代）
@@ -239,7 +241,8 @@ docs/
 
 ## 10. 下一步
 
-**已完成（2026-12-14）**：P0 代码修复——Doubao 区间计费、日预算硬熔断 + 重启恢复、Activation challenge 校验；36 项测试。
+**已完成（2026-12-14）**：P0 代码修复——Doubao 区间计费/视频活动区间、日预算硬熔断 + 重启恢复、
+Activation challenge 校验、`listen.stop` mute、Qwen 取消按 `response_id`；43 项测试。
 
 **到货后按 [`docs/hardware-arrival-test-plan.md`](docs/hardware-arrival-test-plan.md) 执行**，顺序如下：
 

@@ -30,13 +30,16 @@ class QwenProvider(RealtimeProvider):
     uplink_frame_ms = 100
     uplink_frame_bytes = 3200
     strict_pacing = False
+    CANCEL_TIMEOUT_S = 10.0
 
     def __init__(self, cfg, emit):
         super().__init__(cfg, emit)
         self._http: aiohttp.ClientSession | None = None
         self._ws = None
         self._reader = None
-        self._cancel_requested = False
+        self._current_response_id: str | None = None
+        self._cancel_requested_id: str | None = None
+        self._cancel_requested_at: float | None = None
         self._log_path = cfg.log_dir / "qwen_events.jsonl"
 
     def _log_raw(self, direction: str, ev: dict) -> None:
@@ -89,7 +92,10 @@ class QwenProvider(RealtimeProvider):
         if t == "session.created":
             self._emit(VendorSession(ev.get("session", {}).get("id", "")))
         elif t == "response.created":
-            self._emit(ResponseStarted(ev.get("response", {}).get("id", "")))
+            rid = ev.get("response", {}).get("id", "")
+            self._current_response_id = rid
+            self._expire_stale_cancel()
+            self._emit(ResponseStarted(rid))
         elif t == "response.audio.delta":
             b64 = ev.get("delta", "")
             if b64:
@@ -98,11 +104,15 @@ class QwenProvider(RealtimeProvider):
             resp = ev.get("response", {})
             usage = self._map_usage(resp.get("usage", {}))
             rid = resp.get("id", "")
-            if self._cancel_requested:
-                self._cancel_requested = False
+            self._expire_stale_cancel()
+            if self._cancel_requested_id is not None and rid == self._cancel_requested_id:
+                self._cancel_requested_id = None
+                self._cancel_requested_at = None
                 self._emit(CancelAck(usage, rid))  # C-1: confirm actual semantics live
             else:
                 self._emit(ResponseFinished(usage, rid))
+            if rid == self._current_response_id:
+                self._current_response_id = None
         elif t == "input_audio_buffer.speech_started":
             self._emit(SpeechStarted())
         elif t == "input_audio_buffer.speech_stopped":
@@ -127,6 +137,13 @@ class QwenProvider(RealtimeProvider):
             "vendor_total_tokens": u.get("total_tokens", 0),
         }
 
+    def _expire_stale_cancel(self) -> None:
+        if (self._cancel_requested_id is not None
+                and self._cancel_requested_at is not None
+                and time.monotonic() - self._cancel_requested_at > self.CANCEL_TIMEOUT_S):
+            self._cancel_requested_id = None
+            self._cancel_requested_at = None
+
     async def _send(self, obj: dict) -> None:
         self._log_raw("up", obj)
         await self._ws.send_json(obj)
@@ -140,8 +157,12 @@ class QwenProvider(RealtimeProvider):
         await self._send({"type": "input_image_buffer.append",
                           "image": base64.b64encode(jpeg).decode()})
 
+    def _mark_cancel_requested(self) -> None:
+        self._cancel_requested_id = self._current_response_id
+        self._cancel_requested_at = time.monotonic()
+
     async def cancel_response(self) -> None:
-        self._cancel_requested = True
+        self._mark_cancel_requested()
         await self._send({"type": "response.cancel"})
 
     async def commit_and_respond(self) -> None:

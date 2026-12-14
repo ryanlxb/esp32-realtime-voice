@@ -19,7 +19,7 @@
 - 麦克风：INMP441（I2S RX）
 - 功放：MAX98357A（I2S TX）
 - 扬声器：腔体喇叭
-- 功放供电：商家接线图用 3.3V；官方教程常用 5V。3.3V 音量小、回声也小，AEC 调试可先按 3.3V。
+- 功放供电：商家接线图用 3.3V；官方 XiaoZhi 教程常用 5V。先核实模块规格；不要用降低供电电压当 AEC 方案，音量用数字音量/功放增益控制。
 - 无独立 Audio Codec，无硬件回采
 
 ```
@@ -50,6 +50,35 @@ INMP441 ──▶ I2S RX ──▶ 16k PCM ──▶ ESP-SR AEC ◀────�
 6. **播放期间持续采集**：不能因为 Playback 状态变成 PLAYING 就停 Capture；这正是方案 C-10 要真机验证的点。
 7. **本地 VAD 放在 AEC 之后**：否则容易把 AI 自己的声音当成用户说话。
 8. **本地先停**：检测到插话后先停本地播放，再发 abort/cancel；不要等云端确认。
+
+## 3.1 与 XiaoZhi 音频链路的集成点（P0）
+
+当前 `bread-compact-wifi` 使用 `AUDIO_I2S_METHOD_SIMPLEX`：I2S RX（INMP441）和 I2S TX（MAX98357A）是独立路径；这不等于只能半双工，但当前 AFE 的输入格式通常只有 **M（麦克风）**，没有 **R（播放参考）**。要把软件参考 AEC 真正接进 XiaoZhi，必须先定位并修改这些位置：
+
+1. `main/boards/bread-compact-wifi/config.h`
+   - 确认 `AUDIO_I2S_METHOD_SIMPLEX`、引脚、采样率。
+2. `main/audio/audio_service.cc` / `audio_service.h`
+   - 采集任务（I2S RX）和播放任务（I2S TX）的 PCM 数据流；在播放 PCM 写入 I2S 前复制参考。
+3. `main/audio/codecs/no_audio_codec.cc`
+   - `Read` / `Write` 是 Simplex 的入口；确认在哪里能拿到**最终播放 PCM**（重采样/音量之后）。
+4. `main/audio/processors/afe_audio_processor.cc`
+   - AFE 的 `afe_config_init` 输入格式目前可能是 `"M"`；需要改成 `"MR"`（1 麦 + 1 参考）或自定义 AEC 适配器。
+   - 确认 `afe_feed` 的输入是通道交错格式；参考帧与麦克风帧时间对齐。
+5. `main/application.cc` / `audio_service` 状态机
+   - 播放期间不能停止采集（C-10）；`listen.stop` 只在真正停止输入/物理静音时发送。
+
+两种可行接法：
+
+- **A. AFE M+R**：把参考 PCM 作为第二通道与麦克风交错送入 AFE，配置 `"MR"`；改动集中在 AFE 输入格式和播放参考缓冲。
+- **B. 自定义 AEC Adapter**：在 AFE 前直接调用 `aec_process(mic, ref, out)`，把 `out` 作为麦克风 PCM 送入现有 AFE/Opus；改动集中在音频处理器。
+
+验收第一步不是“能跑”，而是：
+
+- 串口打印 mic/ref/out 的帧数、采样率、时间戳；
+- 用本地 WAV 回放，确认参考与麦克风对齐；
+- 确认 AFE/Opus 实际消费的是 AEC 输出，而不是原始麦克风。
+
+不能只写一个独立的 AEC Task，然后认为 XiaoZhi 原有采集自动使用了 AEC 输出；必须确认数据流真的经过 AEC。
 
 ## 4. 官方参考数据（仅 AEC 模块本身）
 

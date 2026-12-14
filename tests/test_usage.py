@@ -101,6 +101,47 @@ def test_doubao_video_gap_capped(tmp_path):
     assert rec["usage"]["voice_seconds"] == pytest.approx(98.0)
 
 
+def test_doubao_video_no_repeat_billing_after_stop(tmp_path):
+    m = UsageMeter(tmp_path, daily_budget_cny=10)
+    t = DoubaoUsageTracker(m, "s1")
+    t.start(now=0.0)
+    t.on_image(now=0.0)
+    t.settle(now=10.0)  # one tail, capped at 2s
+    t.settle(now=20.0)  # no new image: must be voice only
+    t.settle(now=30.0)  # still voice only
+    t.finish(now=40.0)  # still voice only
+    assert sum(r["usage"]["video_seconds"] for r in m.records) == pytest.approx(2.0)
+    assert sum(r["usage"]["voice_seconds"] for r in m.records) == pytest.approx(38.0)
+
+
+def test_doubao_video_stop_restart(tmp_path):
+    m = UsageMeter(tmp_path, daily_budget_cny=10)
+    t = DoubaoUsageTracker(m, "s1")
+    t.start(now=0.0)
+    t.on_image(now=0.0)
+    t.on_image(now=1.0)
+    t.on_image(now=2.0)
+    t.settle(now=3.0)  # video 3
+    t.settle(now=4.0)  # video 0
+    t.on_image(now=10.0)  # new interval; the 4-10 gap is not video
+    t.on_image(now=11.0)
+    t.settle(now=12.0)  # video 2
+    assert sum(r["usage"]["video_seconds"] for r in m.records) == pytest.approx(5.0)
+
+
+def test_doubao_video_low_fps(tmp_path):
+    m = UsageMeter(tmp_path, daily_budget_cny=10)
+    t = DoubaoUsageTracker(m, "s1")
+    t.start(now=0.0)
+    t.on_image(now=0.0)
+    t.on_image(now=2.0)  # 0.5 fps
+    t.on_image(now=4.0)
+    t.settle(now=5.0)
+    rec = m.records[-1]
+    assert rec["usage"]["video_seconds"] == pytest.approx(5.0)
+    assert rec["usage"]["voice_seconds"] == pytest.approx(0.0)
+
+
 def test_meter_restores_daily_total(tmp_path):
     m1 = UsageMeter(tmp_path, daily_budget_cny=10)
     m1.record("doubao", "s1", {"voice_seconds": 60, "video_seconds": 0})

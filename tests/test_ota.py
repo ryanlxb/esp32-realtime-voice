@@ -96,3 +96,18 @@ def test_activation_challenge_expires(tmp_path):
 
     assert reg.activate("c1", rec["challenge"]) is True
     assert rec["bound"]
+
+
+def test_activation_replay_after_success(tmp_path):
+    reg = _registry(tmp_path)
+    rec = reg.get_or_create("c1")
+    challenge = rec["challenge"]
+
+    assert reg.activate("c1", challenge) is True
+    assert rec["challenge"] == ""
+
+    # Replaying the old challenge on a bound device is idempotent; it must not
+    # re-open binding or restore the challenge.
+    assert reg.activate("c1", challenge) is True
+    assert rec["bound"] is True
+    assert rec["challenge"] == ""

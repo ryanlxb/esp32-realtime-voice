@@ -143,6 +143,8 @@ class DeviceSession:
                     await self.provider.set_mute(False)
             elif state == "stop":
                 self.capture = "STOPPED"
+                if self.provider:
+                    await self.provider.set_mute(True)
             elif state == "detect":
                 log.info("wake word detected: %s", msg.get("text"))
         elif t == "abort":

@@ -64,8 +64,9 @@ class DoubaoUsageTracker:
     Video is billed at a different rate. We do not assume a fixed FPS; instead
     ``on_image()`` accumulates the actual time between image sends, capped at
     ``video_max_gap_s`` so an idle gap is not mistaken for video. At settlement
-    the video tail (last image -> settle time) is included, then video and
-    voice-only seconds are separated.
+    the video tail (last image -> settle time) is included once, then the video
+    interval is closed; repeated settles without a new image do not invent
+    additional video seconds.
     """
 
     def __init__(self, meter: "UsageMeter", session_id: str,
@@ -78,6 +79,7 @@ class DoubaoUsageTracker:
         self._last_settle: float | None = None
         self._video_pending = 0.0
         self._last_image: float | None = None
+        self._video_active = False
 
     def start(self, now: float | None = None) -> None:
         if self._started:
@@ -92,6 +94,12 @@ class DoubaoUsageTracker:
         now = time.monotonic() if now is None else now
         if not self._started:
             self.start(now)
+        if not self._video_active:
+            # A new image after a settle starts a new video interval. The gap
+            # between the previous settle and this image is not video.
+            self._video_active = True
+            self._last_image = now
+            return
         if self._last_image is not None:
             delta = now - self._last_image
             if delta > 0:
@@ -107,14 +115,17 @@ class DoubaoUsageTracker:
         if elapsed <= 0.0:
             return 0.0
 
-        # Count the video tail up to the settlement boundary, then start the
-        # next interval from this boundary so the same seconds are not billed
-        # twice.
-        if self._last_image is not None:
+        # Count the video tail up to the settlement boundary, then close the
+        # interval. A later settle without a new image must not invent another
+        # tail.
+        if self._video_active and self._last_image is not None:
             tail = now - self._last_image
             if tail > 0:
                 self._video_pending += min(tail, self._video_max_gap_s)
-            self._last_image = now
+            # Close the video interval. A later settle without a new image must
+            # not invent another tail (the previous code did exactly that).
+            self._video_active = False
+            self._last_image = None
 
         video = min(self._video_pending, elapsed)
         voice = elapsed - video
