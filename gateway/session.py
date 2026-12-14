@@ -32,11 +32,15 @@ _CLOSE = object()
 
 class DeviceSession:
     def __init__(self, ws: web.WebSocketResponse, cfg: Config, session_id: str,
-                 meter: UsageMeter, provider_factory):
+                 meter: UsageMeter, provider_factory, device_key: str = "",
+                 session_store=None, gateway_session_id: str | None = None):
         self.ws = ws
         self.cfg = cfg
         self.device_session_id = session_id
-        self.gateway_session_id = uuid.uuid4().hex
+        self.gateway_session_id = gateway_session_id or uuid.uuid4().hex
+        self.device_key = device_key
+        self._session_store = session_store
+        self._transcript: list[str] = []
         self.vendor_session_id: str | None = None
 
         # four-dimension state (doc §4.3)
@@ -51,8 +55,8 @@ class DeviceSession:
         self._down_reframer = Reframer(self._down_chunk_bytes)
         self._up_reframer: Reframer | None = None
 
-        self._up_queue: asyncio.Queue = asyncio.Queue()
-        self._down_queue: asyncio.Queue = asyncio.Queue()
+        self._up_queue: asyncio.Queue = asyncio.Queue(maxsize=cfg.audio_up_queue_max)
+        self._down_queue: asyncio.Queue = asyncio.Queue(maxsize=cfg.audio_down_queue_max)
         self._ev_queue: asyncio.Queue = asyncio.Queue()
         self._ws_lock = asyncio.Lock()
         self._tasks: list[asyncio.Task] = []
@@ -69,6 +73,8 @@ class DeviceSession:
         self._t_last_uplink: float | None = None
         self._t_resp_trigger_uplink: float | None = None
         self._t_first_downlink: float | None = None
+        self._t_resp_started: float | None = None
+        self._response_id: str | None = None
 
         self.stats = {
             "device_session_id": self.device_session_id,
@@ -80,12 +86,21 @@ class DeviceSession:
             "responses": 0,
             "barge_ins": 0,
             "first_response_latency": None,
+            "last_response_latency": None,
+            "last_response_id": None,
+            "response_latencies": [],
         }
 
     # ---------- lifecycle ----------
 
     async def start(self) -> None:
-        self.provider = self._provider_factory(self.cfg, self._ev_queue.put_nowait)
+        if self.cfg.provider_fallback:
+            from .providers.router import ProviderRouter
+            self.provider = ProviderRouter(
+                self.cfg, self._ev_queue.put_nowait, self._provider_factory,
+                on_switch=self._on_provider_switch)
+        else:
+            self.provider = self._provider_factory(self.cfg, self._ev_queue.put_nowait)
         await self.provider.connect()
         if self.provider.name == "doubao":
             self._doubao_usage.start()
@@ -100,13 +115,16 @@ class DeviceSession:
     async def close(self) -> None:
         if self._closed:
             return
+        if self._session_store and self.device_key:
+            self._session_store.save(self.device_key, self.gateway_session_id,
+                                     self._transcript)
         if self.provider and self.provider.name == "doubao":
             self._doubao_usage.finish()
         self._closed = True
         self.session_state = "IDLE"
-        self._up_queue.put_nowait(_CLOSE)
-        self._down_queue.put_nowait(_CLOSE)
-        self._ev_queue.put_nowait(_CLOSE)
+        self._put_control(self._up_queue, _CLOSE, "uplink")
+        self._put_control(self._down_queue, _CLOSE, "downlink")
+        self._put_control(self._ev_queue, _CLOSE, "event")
         for t in self._tasks:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
@@ -130,7 +148,7 @@ class DeviceSession:
             self.stats["uplink_frames_during_playback"] += 1
         self._t_last_uplink = time.monotonic()
         for chunk in self._up_reframer.push(pcm):
-            self._up_queue.put_nowait(chunk)
+            self._put_drop_oldest(self._up_queue, chunk, "uplink")
 
     async def on_text(self, msg: dict) -> None:
         t = msg.get("type")
@@ -153,6 +171,16 @@ class DeviceSession:
             log.info("mcp message (stub): %s", str(msg)[:200])
         else:
             log.debug("unhandled device message: %s", t)
+
+    def _on_provider_switch(self, old: str, new: str) -> None:
+        if old == "doubao":
+            self._doubao_usage.finish()
+        if new == "doubao":
+            self._doubao_usage = DoubaoUsageTracker(
+                self._meter, self.gateway_session_id, self.cfg.doubao_video_max_gap_s)
+            self._doubao_usage.start()
+        self._up_reframer = Reframer(self.provider.uplink_frame_bytes)
+        log.info("provider switched %s -> %s", old, new)
 
     async def send_image(self, jpeg: bytes) -> None:
         if self.provider:
@@ -183,6 +211,55 @@ class DeviceSession:
             except asyncio.QueueEmpty:
                 break
 
+    @staticmethod
+    def _put_drop_oldest(q: asyncio.Queue, item, name: str) -> None:
+        """Bounded queue: drop the oldest audio item instead of growing latency."""
+        try:
+            q.put_nowait(item)
+        except asyncio.QueueFull:
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+            q.put_nowait(item)
+            log.warning("%s queue full; dropped oldest frame", name)
+
+    @staticmethod
+    def _put_control(q: asyncio.Queue, item, name: str) -> None:
+        """Control items (finish/close) must get in; drop oldest audio if needed."""
+        while True:
+            try:
+                q.put_nowait(item)
+                return
+            except asyncio.QueueFull:
+                try:
+                    dropped = q.get_nowait()
+                except asyncio.QueueEmpty:
+                    return
+                if isinstance(dropped, tuple) and dropped and dropped[0] != "audio":
+                    log.warning("%s queue full; dropped control item %s", name, dropped[0])
+                else:
+                    log.warning("%s queue full; dropped oldest item", name)
+
+    def _put_down_audio(self, packet: bytes) -> None:
+        self._put_drop_oldest(self._down_queue, ("audio", packet), "downlink")
+
+    def _put_down_control(self, item) -> None:
+        self._put_control(self._down_queue, item, "downlink")
+
+    def _flush_down_tail(self) -> None:
+        """Encode the final partial PCM frame so the last word is not cut."""
+        tail = self._down_reframer.flush()
+        if not tail:
+            return
+        frame_bytes = self._down_chunk_bytes
+        if len(tail) < frame_bytes:
+            tail = tail + b"\x00" * (frame_bytes - len(tail))
+        elif len(tail) > frame_bytes:
+            tail = tail[:frame_bytes]
+        packet = self._down_encoder.encode(tail, self.cfg.downlink_frame_ms)
+        self._put_down_audio(packet)
+
     # ---------- provider events (ordered worker) ----------
 
     async def _event_worker(self) -> None:
@@ -211,9 +288,12 @@ class DeviceSession:
                 self.playback = "STOPPED"
                 self.model = "IDLE"
                 return
+            self._response_id = ev.response_id or uuid.uuid4().hex
+            self._t_resp_started = time.monotonic()
+            self._t_resp_trigger_uplink = self._t_last_uplink
+            self._t_first_downlink = None
             self.model = "RESPONDING"
             self.playback = "BUFFERING"
-            self._t_resp_trigger_uplink = self._t_last_uplink
             self.stats["responses"] += 1
             await self._send_json(tts_msg("start", session_id=self.device_session_id))
             self._speaking = True
@@ -223,12 +303,19 @@ class DeviceSession:
                 return
             if self._t_first_downlink is None:
                 self._t_first_downlink = time.monotonic()
-                if self._t_resp_trigger_uplink:
-                    self.stats["first_response_latency"] = round(
-                        self._t_first_downlink - self._t_resp_trigger_uplink, 4)
+                start = self._t_resp_trigger_uplink or self._t_resp_started
+                latency = max(0.0, self._t_first_downlink - start) if start else 0.0
+                latency = round(latency, 4)
+                self.stats["last_response_latency"] = latency
+                self.stats["last_response_id"] = self._response_id
+                self.stats["response_latencies"].append(latency)
+                if len(self.stats["response_latencies"]) > 100:
+                    self.stats["response_latencies"].pop(0)
+                if self.stats["first_response_latency"] is None:
+                    self.stats["first_response_latency"] = latency
             for chunk in self._down_reframer.push(ev.pcm):
                 packet = self._down_encoder.encode(chunk, self.cfg.downlink_frame_ms)
-                self._down_queue.put_nowait(("audio", packet))
+                self._put_down_audio(packet)
         elif isinstance(ev, ResponseFinished):
             if self.provider and self.provider.name == "doubao":
                 cost = self._doubao_usage.settle("response")
@@ -241,7 +328,8 @@ class DeviceSession:
                     and is_paid_provider(self.provider.name)
                     and self._meter.budget_exceeded()):
                 self._budget_blocked = True
-            self._down_queue.put_nowait(("finish", None))
+            self._flush_down_tail()
+            self._put_down_control(("finish", None))
         elif isinstance(ev, CancelAck):
             self._drain_down_queue()
             self._down_reframer.flush()
@@ -255,6 +343,9 @@ class DeviceSession:
             self.playback = "STOPPED"
             self.model = "IDLE"
         elif isinstance(ev, Transcript):
+            self._transcript.append(f"{ev.role}: {ev.text}")
+            if len(self._transcript) > 20:
+                self._transcript.pop(0)
             await self._send_json(stt_msg(ev.text, session_id=self.device_session_id))
         elif isinstance(ev, (SpeechStarted, SpeechStopped)):
             log.debug("provider VAD: %s", type(ev).__name__)
@@ -269,11 +360,12 @@ class DeviceSession:
 
     async def _uplink_sender(self) -> None:
         deadline: float | None = None
-        frame_s = (self.provider.uplink_frame_ms / 1000.0) if self.provider else 0.1
         while True:
             chunk = await self._up_queue.get()
             if chunk is _CLOSE:
                 break
+            # Read frame_ms per chunk so a provider failover takes effect.
+            frame_s = (self.provider.uplink_frame_ms / 1000.0) if self.provider else 0.1
             if self.provider and self.provider.strict_pacing:
                 now = time.monotonic()
                 if deadline is None or now - deadline > 0.2:

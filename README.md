@@ -27,7 +27,7 @@
 
 **已验证（2026-12-13，mini）**：
 
-- 测试：**43 项**（MBP `41 passed, 2 skipped`，本地 E2E 自动跳过；mini 本地 E2E 需重跑，上次 23/23）。
+- 测试：**55 项**（MBP `53 passed, 2 skipped`，本地 E2E 自动跳过；mini 本地 E2E 需重跑，上次 23/23）。
 - 热态首响 **~1.5s**、冷启动 **~3.2s**（含 LLM 权重加载）、本地打断停止 **~0ms**、打断后二轮应答正常。
 - 本地模式 usage 全 0（API 费用 ¥0）；空闲 180s 自动卸载 ASR/TTS/LLM。
 - 局域网：MBP 经 `https://<mini-LAN-IP>:8443/healthz` 与 `/providers` 验证通过。
@@ -103,18 +103,24 @@ ESP32-S3 设备（xiaozhi 固件）        自建 Gateway（Mac mini M4）      
 | 归一化事件层（STARTED/CANCEL_ACK/FINISHED/USAGE_REPORTED）；豆包 canceled≠usage | §4.4 | ✅ |
 | 打断：设备本地先停 → abort → Gateway flush → 云端 cancel 异步 | §4.3/5.1 | ✅ 含测试（残留=0） |
 | Usage Meter：Qwen 分模态公式 / 豆包区间计费；日预算硬熔断；JSONL 落盘 + 重启恢复 | §3.4/4.9 | ✅ 含测试（2026-12-14 修复） |
+| 音频正确性：PCM 尾帧 flush + 有界队列 + 每轮 TTFB（Gateway 侧） | §4.2/5.2 | ✅ 含测试（2026-12-14） |
+| Session 恢复：gateway ID + 最近 20 条 transcript 摘要（`data/sessions.json`，本地、gitignored） | §4.6 | ✅ 基础版；生产需加密/保留/删除策略 |
+| Provider 运行时故障切换（`PROVIDER_FALLBACK`） | §4.10 | ✅ 基础版；vendor session 不恢复 |
 | Doubao / Qwen 真实协议适配器 + 原始事件 JSONL 日志（C-1/C-2 取证） | §3.2 | ✅ 代码就绪，**待 API Key 实测** |
 | 本地级联（SenseVoice → qwen2.5:3b-instruct → melo-vits）+ 按需启停 | — | ✅ mini 实测 |
 | PC 设备模拟器（OTA→激活→hello→Opus 上行→播放游标→barge-in） | §5.5/§7 P2 | ✅ 含 E2E 测试 |
 | Web demo（HTTPS 8443 + 引擎切换器 local/doubao/qwen） | — | ✅ 局域网可用 |
 
-**尚未实现（后续阶段）**：真实厂商 Key 联调（P0）、真机 AEC/DMA/弱网（P3，待收货）、三层 Session 持久化与摘要重建、
-生产安全加固、视频帧链路（P4，需换板）。
+**尚未实现（后续阶段）**：真实厂商 Key 联调（P0）、真机 AEC/DMA/弱网（P3，待收货）、
+完整三层 Session 持久化/摘要重建（当前是 gateway ID + transcript 摘要恢复）、生产安全加固、视频帧链路（P4，需换板）。
 
 **2026-12-14 P0 修复**：Doubao 区间计费 + 视频活动区间（重复 settle 不再多算）、日预算硬熔断（付费 provider
 新会话返回 402，重启从 `usage.jsonl` 恢复当天累计）、Activation challenge 非空/一次性/过期、
-`listen.stop` 发送 mute、Qwen 取消按 `response_id` 关联；新增 20 项测试（当前 43 项）。
-P1 的 PCM 尾帧、队列上限、每轮首响打点仍未修。
+`listen.stop` 发送 mute、Qwen 取消按 `response_id` 关联；新增 20 项测试（当前 55 项）。
+
+**2026-12-14 P1 修复**：正常结束 PCM 尾帧 flush；上行/下行音频队列有界（溢出丢最旧，控制事件优先）；
+每轮首响 TTFB（Gateway 侧 last-uplink → first-delta）；Session 恢复（gateway ID + transcript 摘要注入）；
+Provider 运行时故障切换（`PROVIDER_FALLBACK`，vendor session 不恢复）。
 
 ## 7. 快速开始
 
@@ -158,6 +164,8 @@ PROVIDER=qwen QWEN_API_KEY=... python3 -m gateway
 - 豆包上行由 Gateway 强制 20ms 实时 pacing；Qwen 支持经典端点与新版业务空间域名。
 - 预算：`DAILY_BUDGET_CNY=10` + `BUDGET_ENFORCE=true` 对 doubao/qwen 硬熔断；超限时新设备会话返回 402，
   重启后从 `usage.jsonl` 恢复当天累计。`DOUBAO_VIDEO_MAX_GAP_S=2.0` 控制视频计费间隔上限。
+- 队列/故障切换：`AUDIO_UP_QUEUE_MAX` / `AUDIO_DOWN_QUEUE_MAX`（默认 50）；`PROVIDER_FALLBACK=qwen` 或 `local`
+  启用运行时故障切换（vendor session 不恢复，下一轮用备用 provider）。
 
 ### 本地模式（Mac mini M4 16GB，API 零费用）
 
@@ -220,12 +228,14 @@ gateway/            # 轻量 Realtime Gateway（aiohttp + opuslib）
   opus_codec.py     # libopus 封装 + 拆帧器
   events.py         # §4.4 归一化事件
   usage.py          # §4.9 分模态计费
+  session_store.py  # gateway session ID + transcript 摘要（断线恢复）
   local_stack.py    # mini 本地推理按需启停
   demo.py           # web demo / 引擎切换 / PCM 桥接
   providers/        # mock / local / doubao / qwen
+    router.py       # PROVIDER_FALLBACK 运行时故障切换
 simulator/          # PC xiaozhi 设备模拟器（播放游标 + barge-in）
 scripts/            # 测试素材生成
-tests/              # 单元 + E2E 闭环（43 项）
+tests/              # 单元 + E2E 闭环（55 项）
 deploy/             # setup-mini / fetch-models / gen-certs / launchd plist
 docs/
   esp32-ai-realtime-device-solution-v1.2.1.md   # 方案基线（§6.1 硬件建议已被 2026-12-14 采购决定取代）
@@ -242,7 +252,8 @@ docs/
 ## 10. 下一步
 
 **已完成（2026-12-14）**：P0 代码修复——Doubao 区间计费/视频活动区间、日预算硬熔断 + 重启恢复、
-Activation challenge 校验、`listen.stop` mute、Qwen 取消按 `response_id`；43 项测试。
+Activation challenge 校验、`listen.stop` mute、Qwen 取消按 `response_id`；P1 修复——PCM 尾帧、队列有界、
+每轮 TTFB、Session 摘要恢复、Provider 故障切换；55 项测试。
 
 **到货后按 [`docs/hardware-arrival-test-plan.md`](docs/hardware-arrival-test-plan.md) 执行**，顺序如下：
 

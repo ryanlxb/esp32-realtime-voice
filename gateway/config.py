@@ -32,12 +32,15 @@ class Config:
     cert_dir: Path = ROOT / "certs"
     public_url: str = ""  # ws:// base returned in OTA response; derived if empty
     provider: str = "mock"  # mock | local | doubao | qwen
+    provider_fallback: str = ""  # optional runtime failover provider (e.g. qwen/local)
     binary_version: int = 1
     downlink_frame_ms: int = 20
     auto_activate: bool = True
     instructions: str = "你是小智，一个运行在 ESP32 设备上的 AI 语音助手。回答简短、自然、口语化。"
     daily_budget_cny: float = 10.0
     budget_enforce: bool = True       # hard-fuse paid providers when daily budget is exceeded
+    audio_up_queue_max: int = 50      # bounded uplink frames; oldest dropped on overflow
+    audio_down_queue_max: int = 50    # bounded downlink frames; oldest audio dropped on overflow
     log_dir: Path = ROOT / "logs"
     data_dir: Path = ROOT / "data"
 
@@ -84,12 +87,15 @@ class Config:
             tls_port=int(e.get("GATEWAY_TLS_PORT", cls.tls_port)),
             public_url=e.get("PUBLIC_URL", ""),
             provider=e.get("PROVIDER", cls.provider),
+            provider_fallback=e.get("PROVIDER_FALLBACK", cls.provider_fallback),
             binary_version=int(e.get("BINARY_VERSION", cls.binary_version)),
             downlink_frame_ms=int(e.get("DOWNLINK_FRAME_MS", cls.downlink_frame_ms)),
             auto_activate=_bool("AUTO_ACTIVATE", cls.auto_activate),
             instructions=e.get("INSTRUCTIONS", cls.instructions),
             daily_budget_cny=float(e.get("DAILY_BUDGET_CNY", cls.daily_budget_cny)),
             budget_enforce=_bool("BUDGET_ENFORCE", cls.budget_enforce),
+            audio_up_queue_max=int(e.get("AUDIO_UP_QUEUE_MAX", cls.audio_up_queue_max)),
+            audio_down_queue_max=int(e.get("AUDIO_DOWN_QUEUE_MAX", cls.audio_down_queue_max)),
             doubao_api_key=e.get("DOUBAO_API_KEY", ""),
             doubao_ws_url=e.get("DOUBAO_WS_URL", cls.doubao_ws_url),
             doubao_model=e.get("DOUBAO_MODEL", cls.doubao_model),

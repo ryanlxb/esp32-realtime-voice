@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 import uuid
@@ -12,6 +13,7 @@ from .config import Config
 from .ota import DeviceRegistry, activate_post, ota_get, ota_post
 from .providers import create_provider
 from .session import DeviceSession
+from .session_store import SessionStore
 from .usage import UsageMeter, is_paid_provider
 from .ws_protocol import TYPE_OPUS, server_hello, unpack_binary
 
@@ -52,15 +54,24 @@ async def ws_handler(request: web.Request) -> web.WebSocketResponse:
         await ws.close(message=b"bad hello")
         return ws
 
-    session_id = uuid.uuid4().hex
-    await ws.send_json(server_hello(session_id, sample_rate=24000, frame_duration=60))
+    device_key = request.headers.get("Device-Id") or request.headers.get("Client-Id") or ""
+    store: SessionStore = request.app["session_store"]
+    resume = store.load(device_key) if device_key else None
+    conn_id = uuid.uuid4().hex
+    gateway_id = (resume or {}).get("gateway_session_id") or conn_id
+    suffix = store.resume_suffix(resume)
+    session_cfg = dataclasses.replace(cfg, instructions=cfg.instructions + suffix) if suffix else cfg
 
-    session = DeviceSession(ws, cfg, session_id, meter,
-                            lambda c, e: create_provider(c, e, stack=request.app.get("local_stack")))
+    await ws.send_json(server_hello(conn_id, sample_rate=24000, frame_duration=60))
+
+    session = DeviceSession(ws, session_cfg, conn_id, meter,
+                            lambda c, e: create_provider(c, e, stack=request.app.get("local_stack")),
+                            device_key=device_key, session_store=store,
+                            gateway_session_id=gateway_id)
     await session.start()
-    request.app["sessions"][session_id] = session
-    log.info("device session %s started (device=%s client=%s)",
-             session_id, request.headers.get("Device-Id"), request.headers.get("Client-Id"))
+    request.app["sessions"][conn_id] = session
+    log.info("device session %s started (gateway=%s device=%s client=%s)",
+             conn_id, gateway_id, request.headers.get("Device-Id"), request.headers.get("Client-Id"))
 
     try:
         async for msg in ws:
@@ -83,8 +94,8 @@ async def ws_handler(request: web.Request) -> web.WebSocketResponse:
     finally:
         request.app["stats_holder"]["last"] = session.stats
         await session.close()
-        request.app["sessions"].pop(session_id, None)
-        log.info("device session %s closed: %s", session_id, session.stats)
+        request.app["sessions"].pop(conn_id, None)
+        log.info("device session %s closed: %s", conn_id, session.stats)
     return ws
 
 
@@ -106,6 +117,7 @@ def create_app(cfg: Config, meter: UsageMeter | None = None,
     app["cfg"] = cfg
     app["registry"] = registry or DeviceRegistry(cfg)
     app["meter"] = meter or UsageMeter(cfg.log_dir, cfg.daily_budget_cny)
+    app["session_store"] = SessionStore(cfg.data_dir / "sessions.json")
     app["sessions"] = {}
     app["stats_holder"] = {}
     if cfg.provider == "local":

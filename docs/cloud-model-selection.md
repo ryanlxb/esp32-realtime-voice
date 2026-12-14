@@ -102,6 +102,7 @@ Token Plan 是另一套：
 - 控制台开启"免费额度用完即停"，防止意外扣费。
 - Gateway 侧 `DAILY_BUDGET_CNY=10` + `BUDGET_ENFORCE=true` 兜底：doubao/qwen 超预算时新设备会话返回 402，重启后从 `usage.jsonl` 恢复当天累计；local/mock 不受影响。
 - 并发注意：当前是“检查后放行”，多个 Session 同时通过时可能略超预算；个人自用可接受，公网多用户前需原子预留/并发额度控制。
+- 运行时故障切换：`PROVIDER_FALLBACK=qwen` 或 `local`；触发后 vendor session 新建，业务上下文靠 `session_store` 摘要恢复。
 - **待办（用户 2026-12-13 要求提醒）**：申请百炼 API Key。开通即送 `qwen3.8-omni-flash-realtime` 的 100 万 Token，填进 mini 的 `.env`，`PROVIDER=qwen` 即可和本地模式同页 A/B。
 - 豆包 Key 同样待申请。
 - 儿童内容安全目前只有提示词级（`LOCAL_CHILD_MODE`），没有云端审核护栏。
