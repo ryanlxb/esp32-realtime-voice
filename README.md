@@ -19,7 +19,7 @@
 |---|---|---|
 | **P2 轻量 Gateway + PC 闭环** | ✅ 完成 | OTA/激活/hello、Opus↔PCM 双向转码、双工、打断、usage；PC 模拟器闭环 |
 | **P2-L 本地模式（mini）** | ✅ 完成 | SenseVoice + qwen2.5:3b-instruct + melo-vits；launchd 常驻；按需启停 |
-| **P3 真机语音** | 🟡 面包板套件候选 | ESP32-S3 **N16R8** + MAX98357A + INMP441 + OLED 128×32；待确认价格/下单 → 接线/刷机/配网/验证 |
+| **P3 真机语音** | 🟡 面包板套件已下单（¥78.5） | ESP32-S3 **N16R8** + MAX98357A + INMP441 + OLED 128×32；待到货 → 接线/刷机/配网/验证 |
 | **P0 云端 A/B** | ⏸ 待 Key | 百炼/火山语音 Key 未申请（用户 2026-12-13 要求提醒） |
 | **P4 视频视觉** | ⏸ 暂缓 | 当前面包板套件无摄像头 FPC 座；产品阶段换 CAM 板 |
 | **P5 Agent/产品化** | ⬜ 未开始 | 外壳、多模式按键、内容安全、量产合规 |
@@ -34,8 +34,8 @@
 **未验证 / 待外部输入**：
 
 - 豆包、千问适配器**从未用真实 Key 联调**；豆包音色 ID `zh_female_vv_jupiter_bigtts` 未在线验证。
-- 真机未到货/待下单：AEC、弱网、重连、DMA/heap、realtime 路径持续采集（C-10）均待 P3。
-- 面包板套件的**板型已确认 `bread-compact-wifi`**；INMP441 排针焊接、USB 数据线、价格待确认。
+- 真机已下单，待到货：AEC、弱网、重连、DMA/heap、realtime 路径持续采集（C-10）均待 P3。
+- 面包板套件的**板型已确认 `bread-compact-wifi`**；INMP441 排针焊接、USB 数据线到货核对。
 
 ## 3. 需求边界
 
@@ -181,9 +181,9 @@ launchctl load ~/Library/LaunchAgents/com.xiaozhi.gateway.plist
 **诚实声明**：本地级联音色偏机械、聊天智商一般；儿童内容安全目前靠系统提示词（`LOCAL_CHILD_MODE`），
 **无云端级审核护栏**。正式给小朋友用前需补过滤层或与云端方案对比（P0）。
 
-## 8. 硬件：ESP32-S3 面包板套件（2026-12-14 候选）
+## 8. 硬件：ESP32-S3 面包板套件（2026-12-14 已下单 ¥78.5）
 
-> 原 99 元一体板不支持收货，已作废；当前候选是面包板套件，商家文档已核对为官方 `bread-compact-wifi` 接线。
+> 原 99 元一体板不支持收货，已作废；已下单面包板套件（¥78.5，待到货），商家文档已核对为官方 `bread-compact-wifi` 接线。
 
 - **套件内容**：ESP32-S3-DevKitC-1 **N16R8（44 针，排针已焊）**、**MAX98357A 紫板（排针已焊）**、
   **INMP441（排针焊接状态待确认）**、0.91" **128×32** SSD1306 OLED（已焊）、8Ω 3W 喇叭、
@@ -239,7 +239,7 @@ docs/
 
 **已完成（2026-12-14）**：P0 代码修复——Doubao 区间计费、日预算硬熔断 + 重启恢复、Activation challenge 校验；36 项测试。
 
-1. **确认购买/收货/验货**：按 BOM 核对；按商家 44 引脚教程接线（INMP441 注意方向）。
+1. **收货/验货**：按 BOM 核对；按商家 44 引脚教程接线（INMP441 注意方向）。
 2. **确认板型/引脚**：板型已确认 `bread-compact-wifi`；跑 `esptool flash_id` + `idf.py monitor`。
 3. **刷机/配网**：构建 `bread-compact-wifi` 固件；刷前 `erase_flash` 清 NVS；`CONFIG_OTA_URL` 指向 mini；
    2.4GHz 配网；验证 OTA/WS。
