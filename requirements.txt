@@ -1,0 +1,7 @@
+aiohttp>=3.9
+opuslib>=3.0.1
+numpy>=1.24
+pytest>=7.0
+pytest-asyncio>=0.23
+# optional: live microphone/speaker for simulator (file-based I/O works without it)
+# sounddevice>=0.4

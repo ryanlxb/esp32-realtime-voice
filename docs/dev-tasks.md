@@ -1,0 +1,96 @@
+# 开发任务分解（对应方案 v1.2.1）
+
+> **目标场景（已确认）**：通用聊天/问答/陪聊（含小朋友陪聊）。同传非本次目标（见 reference-simultaneous-translation.md）。
+> **部署目标**：用户自有 **Mac mini M4 16GB** 承载 Gateway（服务器 ¥0）；语音主路径默认云端 Realtime；本地级联（SenseVoice + qwen2.5:3b-instruct + melo-TTS）为正式备选实验项。
+> **硬件（2026-12-14 更新）**：已下单 **99 元 ESP32-S3 N16R8 半成品套件**（自定义载板；MAX98357/INMP441 未焊；0.91" OLED；600mAh 电池），
+> 取代原“面包板 DIY / BOX-3 / Korvo-2”首发方案。采购与到货步骤见 `docs/hardware-procurement.md` §9。
+
+状态：✅ 已完成（含测试） / 🔶 代码就绪待联调 / 🟡 进行中 / ⬜ 未开始
+
+## 当前状态（2026-12-14）
+
+- P2 轻量 Gateway + PC 闭环：✅ 完成（23 项测试）。
+- P2-L mini 本地模式：✅ 完成并实测（热态首响 ~1.5s、冷启动 ~3.2s、本地打断 ~0ms）。
+- P3 真机：🟡 硬件已下单，待收货；到货后先组装/焊接、确认板型、刷机、配网。
+- P0 云端 A/B：⏸ 待百炼/火山语音 Key（用户要求提醒）。
+- P4 视频：⏸ 暂缓；当前套件无摄像头 FPC 座，需换 CAM 板。
+- P5 产品化：⬜ 未开始。
+
+## P2-L 本地部署（Mac mini M4 16GB，当前优先；云端 P0 后置）
+
+| # | 任务 | 状态 |
+|---|---|---|
+| L.1 | mini 环境安装（venv/依赖/qwen2.5:3b-instruct/SenseVoice/melo-TTS，deploy/setup-mini.sh） | ✅ 完成（qwen3:4b 因思考泄漏弃用，换非思考指令模型） |
+| L.2 | LocalStack 按需启停（会话预热、空闲卸载、ollama 生命周期） | ✅ 含单元测试 |
+| L.3 | LocalProvider 级联（VAD 断句→ASR→LLM 流式→句子级 TTS→barge-in） | ✅ 含单元测试 |
+| L.4 | mini 上本地 E2E（tests/test_local_e2e.py，自动 skipif） | ✅ 23/23 通过 |
+| L.5 | launchd 常驻 + 局域网联调 | ✅ com.xiaozhi.gateway 已装载；MBP 经 LAN 访问 ws://<mini-LAN-IP>:8000 验证通过；真机已下单待收货 |
+| L.6 | 实测首响/音质/儿童安全差距 → 与云端 P0 对比后定主备 | 🔶 本地已实测：冷启动首响 ~3.2s、热态 ~1.5s、本地打断停止 ~0ms、打断后二轮应答正常；云端对比待 Key |
+| L.7 | 音色升级（CosyVoice2/Kokoro）与儿童内容过滤层 | ⬜ |
+
+## P0 模型 A/B（云端，**用户确认后置**：待本地测试完再申请 Key）
+
+| # | 任务 | 状态 | 备注 |
+|---|---|---|---|
+| 0.1 | Doubao Seed-Realtime 适配器（session.create/append/cancel/mute/事件映射） | 🔶 | 待 DOUBAO_API_KEY 实测；原始事件落盘 |
+| 0.2 | Qwen Omni Realtime 适配器（session.update/append/图像/事件映射/usage 分项） | 🔶 | 待 QWEN_API_KEY 实测 |
+| 0.3 | C-1：Qwen 取消后响应语义实测 → 写回适配器规格 | ⬜ | 用 qwen_events.jsonl 取证 |
+| 0.4 | C-2：豆包混合会话计费专项（10min 语音→5min 视频→10min 语音→账单） | ⬜ | 视频链路 P4 就绪后执行 |
+| 0.5 | 四臂 VAD A/B（server 800/500、semantic、semantic_ec）+ 截断率 | ⬜ | QWEN_VAD/QWEN_SILENCE_MS 可配 |
+| 0.6 | 双模型同条件压测：首响 P50/P95、打断 ≥100 次、usage 账单 → 定主备 | ⬜ | 模拟器 stats + usage.jsonl |
+
+## P1 官方基线 / 板型确认（并行，到货后）
+
+| # | 任务 | 状态 | 备注 |
+|---|---|---|---|
+| 1.1 | 用卖家固件接官方 xiaozhi.me，记录基线体验（可选） | ⬜（待收货） | 先确认板子能正常跑，再重刷自建 Gateway |
+| 1.2 | 确认载板板型/引脚/固件版本，向卖家索取原理图/源码/焊接教程 | ⬜（待收货） | **取代原 C-3（Korvo-2 V3.1↔V3.0 配置核对）**；自定义载板必需 |
+| 1.3 | 到货核对 BOM（N16R8、OLED、电池、开关）与外观 | ⬜（待收货） | 见 `docs/hardware-procurement.md` §9 |
+
+## P2 轻量 Gateway（第 2–4 周，PC 闭环）
+
+| # | 任务 | 状态 |
+|---|---|---|
+| 2.1 | OTA/Activation 兼容层（POST /xiaozhi/ota/、/activate、Client-Id、token） | ✅ |
+| 2.2 | WS hello + 二进制 v1/v2/v3 + tts/listen/abort 语义 | ✅ |
+| 2.3 | 上行转码 Opus16k→PCM16k→20/100ms 拆帧 + 豆包严格 pacing | ✅（pacing 待真 Key 验证） |
+| 2.4 | 下行转码 PCM24k→Opus24k→二进制；tts start 先行 | ✅ |
+| 2.5 | 归一化事件层 + canceled/done 职责分离 | ✅ |
+| 2.6 | 四维状态机 + 双工持续上行验证 | ✅（E2E 断言） |
+| 2.7 | 打断：本地先停→flush→云端 cancel；残留=0 | ✅（E2E 断言） |
+| 2.8 | Usage Meter 分模态计费 + 日预算 + JSONL | ✅ |
+| 2.9 | PC 模拟器五项闭环（协议/转码/双工/打断/usage） | ✅（23 项测试通过） |
+| 2.10 | 三层 Session ID 持久化 + 120 分钟重建 + 摘要重建 | ⬜ |
+| 2.11 | 生产安全加固（鉴权/TLS/隔离/依赖扫描） | ⬜ |
+
+## P3 真机语音（第 4–7 周；硬件已下单）
+
+| # | 任务 | 状态 | 备注 |
+|---|---|---|---|
+| 3.0 | 组装/焊接 MAX98357 + INMP441 到载板（按卖家教程；INMP441 注意方向） | ⬜（待收货） | 套件非全焊好；OLED/DevKitC 排针已焊 |
+| 3.1 | 确认载板板型/引脚/固件版本；索取原理图/源码 | ⬜（待收货） | 与 P1-1.2 合并执行 |
+| 3.1a | 按实际板型构建 xiaozhi 固件，`CONFIG_OTA_URL` 指向自建 Gateway；烧录 | ⬜ | `http://<mini-LAN-IP>:8000/xiaozhi/ota/` |
+| 3.1b | 2.4GHz WiFi 配网（设备热点 + 网页/卖家教程）；验证 OTA/WS | ⬜ | ESP32-S3 不支持 5GHz；设备与 mini 同 LAN |
+| 3.2 | C-10：realtime 路径 AI 播音期间持续采集（抓包） | ⬜ | 当前硬件为 Simplex，无硬件 AEC 参考；先按半双工验证 |
+| 3.3 | AEC/弱网/重连/静音保活真机验证；VAD 定参 | ⬜ | 半双工兜底；AEC 需 Gateway 侧或换板 |
+| 3.4 | 8h+24h soak、heap/最大连续块/DMA 内存监控 | ⬜ | |
+| 3.5 | 版本冻结清单（commit SHA/lock/板卡版本） | ⬜ | 记录卖家固件版本与载板 revision |
+
+## P4 视频视觉（第 8–11 周；当前套件不支持）
+
+> 99 元套件**无 FPC 摄像头座**，普通 S3 + OLED/LCD 不能直接加摄像头变成小智的
+> `bread-compact-wifi-s3cam` 板型（那是另一套硬件：CAM 板 + OV3660 + ST7789，音频引脚不同）。
+> P4 开始前需换 CAM 板或自定义板。
+
+| # | 任务 | 状态 |
+|---|---|---|
+| 4.1 | 摄像头帧链路（按键预开/语音次轮补画/工具触发） | ⬜（需换板） |
+| 4.2 | Qwen compact 首段音频前配置 + speech_stopped 前发帧 | ⬜（适配器接口已留 send_image） |
+| 4.3 | C-7：S3 采集+缓存+Base64+上行联合压测 | ⬜（需换板） |
+| 4.4 | C-12：图像 token 估算 vs 账单对账 | ⬜ |
+| 4.5 | 视觉标准集 ≥100 样本 ≥90% | ⬜ |
+
+## P5 Agent/产品化（第 12 周起）
+
+MCP 异步/授权/高危确认、费用看板（业务/基础设施分列）、OTA 签名、合规评估、xiaozhi-server 集成评估。
+产品阶段还需：外壳、多模式按键（单次提问/常聊天/视频）、儿童内容安全体系、量产合规。
