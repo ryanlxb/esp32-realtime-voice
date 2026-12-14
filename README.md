@@ -26,7 +26,7 @@
 
 **已验证（2026-12-13，mini）**：
 
-- 测试：**23 项**（mini `23 passed`；MBP `21 passed, 2 skipped`，本地 E2E 自动跳过）。
+- 测试：**36 项**（MBP `34 passed, 2 skipped`，本地 E2E 自动跳过；mini 本地 E2E 需重跑，上次 23/23）。
 - 热态首响 **~1.5s**、冷启动 **~3.2s**（含 LLM 权重加载）、本地打断停止 **~0ms**、打断后二轮应答正常。
 - 本地模式 usage 全 0（API 费用 ¥0）；空闲 180s 自动卸载 ASR/TTS/LLM。
 - 局域网：MBP 经 `https://<mini-LAN-IP>:8443/healthz` 与 `/providers` 验证通过。
@@ -101,7 +101,7 @@ ESP32-S3 设备（xiaozhi 固件）        自建 Gateway（Mac mini M4）      
 | 四维状态机（Session/Capture/Playback/Model）+ 播放期间持续上行统计 | §4.3 | ✅ 闭环测试断言双工 |
 | 归一化事件层（STARTED/CANCEL_ACK/FINISHED/USAGE_REPORTED）；豆包 canceled≠usage | §4.4 | ✅ |
 | 打断：设备本地先停 → abort → Gateway flush → 云端 cancel 异步 | §4.3/5.1 | ✅ 含测试（残留=0） |
-| Usage Meter：Qwen 分模态公式 / 豆包按分钟；日预算熔断；JSONL 落盘 | §3.4/4.9 | ✅ 含测试 |
+| Usage Meter：Qwen 分模态公式 / 豆包区间计费；日预算硬熔断；JSONL 落盘 + 重启恢复 | §3.4/4.9 | ✅ 含测试（2026-12-14 修复） |
 | Doubao / Qwen 真实协议适配器 + 原始事件 JSONL 日志（C-1/C-2 取证） | §3.2 | ✅ 代码就绪，**待 API Key 实测** |
 | 本地级联（SenseVoice → qwen2.5:3b-instruct → melo-vits）+ 按需启停 | — | ✅ mini 实测 |
 | PC 设备模拟器（OTA→激活→hello→Opus 上行→播放游标→barge-in） | §5.5/§7 P2 | ✅ 含 E2E 测试 |
@@ -109,6 +109,10 @@ ESP32-S3 设备（xiaozhi 固件）        自建 Gateway（Mac mini M4）      
 
 **尚未实现（后续阶段）**：真实厂商 Key 联调（P0）、真机 AEC/DMA/弱网（P3，待收货）、三层 Session 持久化与摘要重建、
 生产安全加固、视频帧链路（P4，需换板）。
+
+**2026-12-14 P0 修复**：Doubao 改为区间计费（不再每轮重复累计）、日预算硬熔断（付费 provider 新会话返回 402，
+重启从 `usage.jsonl` 恢复当天累计）、Activation challenge 非空/一次性/过期；新增 13 项测试。
+P1 的 PCM 尾帧、队列上限、`mute` 停止、每轮首响打点仍未修。
 
 ## 7. 快速开始
 
@@ -120,7 +124,7 @@ python3 -m pip install -r requirements.txt
 # 2. 生成语音测试素材（macOS 用 say+afconvert；其他平台自动退化为音调）
 python3 scripts/gen_fixtures.py
 
-# 3. 离线闭环测试（23 项；MBP 上本地 E2E 自动 skip）
+# 3. 离线闭环测试（36 项；MBP 上本地 E2E 自动 skip）
 python3 -m pytest tests/ -q
 
 # 4. 启动 Gateway（默认 mock 提供方，无需任何 Key）
@@ -150,6 +154,8 @@ PROVIDER=qwen QWEN_API_KEY=... python3 -m gateway
 
 - 原始厂商事件自动落盘 `logs/doubao_events.jsonl` / `logs/qwen_events.jsonl`，用于 C-1/C-2 取证。
 - 豆包上行由 Gateway 强制 20ms 实时 pacing；Qwen 支持经典端点与新版业务空间域名。
+- 预算：`DAILY_BUDGET_CNY=10` + `BUDGET_ENFORCE=true` 对 doubao/qwen 硬熔断；超限时新设备会话返回 402，
+  重启后从 `usage.jsonl` 恢复当天累计。`DOUBAO_VIDEO_MAX_GAP_S=2.0` 控制视频计费间隔上限。
 
 ### 本地模式（Mac mini M4 16GB，API 零费用）
 
@@ -209,7 +215,7 @@ gateway/            # 轻量 Realtime Gateway（aiohttp + opuslib）
   providers/        # mock / local / doubao / qwen
 simulator/          # PC xiaozhi 设备模拟器（播放游标 + barge-in）
 scripts/            # 测试素材生成
-tests/              # 单元 + E2E 闭环（23 项）
+tests/              # 单元 + E2E 闭环（36 项）
 deploy/             # setup-mini / fetch-models / gen-certs / launchd plist
 docs/
   esp32-ai-realtime-device-solution-v1.2.1.md   # 方案基线（§6.1 硬件建议已被 2026-12-14 采购决定取代）
@@ -222,6 +228,8 @@ docs/
 ```
 
 ## 10. 下一步
+
+**已完成（2026-12-14）**：P0 代码修复——Doubao 区间计费、日预算硬熔断 + 重启恢复、Activation challenge 校验；36 项测试。
 
 1. **收货/验货**：按 BOM 核对；按卖家教程焊 MAX98357 + INMP441。
 2. **确认板型/引脚**：向卖家要原理图/引脚表；跑 `esptool flash_id` + `idf.py monitor`。

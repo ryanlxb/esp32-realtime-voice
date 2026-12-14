@@ -37,6 +37,7 @@ class Config:
     auto_activate: bool = True
     instructions: str = "你是小智，一个运行在 ESP32 设备上的 AI 语音助手。回答简短、自然、口语化。"
     daily_budget_cny: float = 10.0
+    budget_enforce: bool = True       # hard-fuse paid providers when daily budget is exceeded
     log_dir: Path = ROOT / "logs"
     data_dir: Path = ROOT / "data"
 
@@ -45,6 +46,7 @@ class Config:
     doubao_ws_url: str = "wss://openspeech.bytedance.com/api/v3/realtime"
     doubao_model: str = "1.3.0.0"
     doubao_voice: str = "zh_female_vv_jupiter_bigtts"
+    doubao_video_max_gap_s: float = 2.0  # cap for video billing between image frames
 
     # Qwen Omni Realtime
     qwen_api_key: str = ""
@@ -87,10 +89,12 @@ class Config:
             auto_activate=_bool("AUTO_ACTIVATE", cls.auto_activate),
             instructions=e.get("INSTRUCTIONS", cls.instructions),
             daily_budget_cny=float(e.get("DAILY_BUDGET_CNY", cls.daily_budget_cny)),
+            budget_enforce=_bool("BUDGET_ENFORCE", cls.budget_enforce),
             doubao_api_key=e.get("DOUBAO_API_KEY", ""),
             doubao_ws_url=e.get("DOUBAO_WS_URL", cls.doubao_ws_url),
             doubao_model=e.get("DOUBAO_MODEL", cls.doubao_model),
             doubao_voice=e.get("DOUBAO_VOICE", cls.doubao_voice),
+            doubao_video_max_gap_s=float(e.get("DOUBAO_VIDEO_MAX_GAP_S", cls.doubao_video_max_gap_s)),
             qwen_api_key=e.get("QWEN_API_KEY", ""),
             qwen_ws_url=e.get("QWEN_WS_URL", cls.qwen_ws_url),
             qwen_model=e.get("QWEN_MODEL", cls.qwen_model),

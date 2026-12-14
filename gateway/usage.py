@@ -2,7 +2,11 @@
 
 Qwen: per-modality formula
     Cost = (6*A_in + 1.5*T_in + 1.5*V_in + 12*A_out + 4.5*T_out) / 1e6  [CNY]
-Doubao: per-minute (voice 0.2, video 0.4 incl. voice); session timers feed usage.
+Doubao: per-minute (voice 0.2, video 0.4 incl. voice). Billing is interval-based:
+each settle() records only the time since the previous settle, so repeated
+ResponseFinished events cannot re-bill the whole session. Video seconds are
+accumulated from actual image-send intervals (capped by
+DOUBAO_VIDEO_MAX_GAP_S) and billed separately from voice-only seconds.
 Image tokens: no documented usage sub-field for omni-realtime -> estimated by
 32x32px rule upstream and reconciled against console bills (C-12). Never
 double-count image tokens already included in other input tokens.
@@ -23,6 +27,13 @@ QWEN_PRICE_PER_M = {
 }
 DOUBAO_VOICE_CNY_PER_MIN = 0.2
 DOUBAO_VIDEO_CNY_PER_MIN = 0.4
+DOUBAO_VIDEO_MAX_GAP_S = 2.0
+PAID_PROVIDERS = frozenset({"doubao", "qwen"})
+
+
+def is_paid_provider(name: str) -> bool:
+    """Only cloud providers are subject to the daily budget fuse."""
+    return name in PAID_PROVIDERS
 
 
 def qwen_cost(usage: dict) -> float:
@@ -42,6 +53,89 @@ def doubao_cost(usage: dict) -> float:
     return (voice_s * DOUBAO_VOICE_CNY_PER_MIN + video_s * DOUBAO_VIDEO_CNY_PER_MIN) / 60.0
 
 
+class DoubaoUsageTracker:
+    """Interval-based Doubao billing.
+
+    The vendor bills per minute. A ResponseFinished event is not a billing
+    boundary by itself: recording ``now - session_start`` on every response
+    double-counts the whole call. This tracker records only the interval since
+    the previous settle, so the sum of intervals equals the session duration.
+
+    Video is billed at a different rate. We do not assume a fixed FPS; instead
+    ``on_image()`` accumulates the actual time between image sends, capped at
+    ``video_max_gap_s`` so an idle gap is not mistaken for video. At settlement
+    the video tail (last image -> settle time) is included, then video and
+    voice-only seconds are separated.
+    """
+
+    def __init__(self, meter: "UsageMeter", session_id: str,
+                 video_max_gap_s: float = DOUBAO_VIDEO_MAX_GAP_S):
+        self._meter = meter
+        self._session_id = session_id
+        self._video_max_gap_s = video_max_gap_s
+        self._started = False
+        self._closed = False
+        self._last_settle: float | None = None
+        self._video_pending = 0.0
+        self._last_image: float | None = None
+
+    def start(self, now: float | None = None) -> None:
+        if self._started:
+            return
+        now = time.monotonic() if now is None else now
+        self._started = True
+        self._last_settle = now
+
+    def on_image(self, now: float | None = None) -> None:
+        if self._closed:
+            return
+        now = time.monotonic() if now is None else now
+        if not self._started:
+            self.start(now)
+        if self._last_image is not None:
+            delta = now - self._last_image
+            if delta > 0:
+                self._video_pending += min(delta, self._video_max_gap_s)
+        self._last_image = now
+
+    def settle(self, kind: str = "response", now: float | None = None) -> float:
+        """Record the interval since the previous settle. Safe to call often."""
+        if self._closed or not self._started or self._last_settle is None:
+            return 0.0
+        now = time.monotonic() if now is None else now
+        elapsed = max(0.0, now - self._last_settle)
+        if elapsed <= 0.0:
+            return 0.0
+
+        # Count the video tail up to the settlement boundary, then start the
+        # next interval from this boundary so the same seconds are not billed
+        # twice.
+        if self._last_image is not None:
+            tail = now - self._last_image
+            if tail > 0:
+                self._video_pending += min(tail, self._video_max_gap_s)
+            self._last_image = now
+
+        video = min(self._video_pending, elapsed)
+        voice = elapsed - video
+        self._last_settle = now
+        self._video_pending = 0.0
+        return self._meter.record(
+            "doubao",
+            self._session_id,
+            {"voice_seconds": voice, "video_seconds": video},
+            kind=kind,
+        )
+
+    def finish(self, now: float | None = None) -> float:
+        """Final settlement; idempotent."""
+        if self._closed:
+            return 0.0
+        cost = self.settle(kind="session_end", now=now)
+        self._closed = True
+        return cost
+
+
 class UsageMeter:
     def __init__(self, log_dir: Path, daily_budget_cny: float = 10.0):
         self._file = Path(log_dir) / "usage.jsonl"
@@ -50,6 +144,31 @@ class UsageMeter:
         self._day = date.today()
         self.daily_total = 0.0
         self.records: list[dict] = []
+        self._restore_today()
+
+    def _restore_today(self) -> None:
+        """Recover today's spend after a Gateway restart (JSONL is append-only)."""
+        if not self._file.exists():
+            return
+        try:
+            with self._file.open(encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                        ts = rec.get("ts")
+                        if not isinstance(ts, (int, float)):
+                            continue
+                        if date.fromtimestamp(ts) != self._day:
+                            continue
+                        self.daily_total += float(rec.get("cost_cny", 0.0))
+                    except (TypeError, ValueError, OverflowError, OSError,
+                            json.JSONDecodeError):
+                        continue
+        except OSError:
+            return
 
     def _roll_day(self) -> None:
         if date.today() != self._day:

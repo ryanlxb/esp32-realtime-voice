@@ -12,7 +12,7 @@ from .config import Config
 from .ota import DeviceRegistry, activate_post, ota_get, ota_post
 from .providers import create_provider
 from .session import DeviceSession
-from .usage import UsageMeter
+from .usage import UsageMeter, is_paid_provider
 from .ws_protocol import TYPE_OPUS, server_hello, unpack_binary
 
 log = logging.getLogger(__name__)
@@ -27,6 +27,9 @@ async def ws_handler(request: web.Request) -> web.WebSocketResponse:
     token = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else auth.strip()
     if not registry.token_valid(token):
         return web.Response(status=401, text="invalid device token")
+    if cfg.budget_enforce and is_paid_provider(cfg.provider) and meter.budget_exceeded():
+        log.warning("daily budget exceeded; rejecting new device session")
+        return web.Response(status=402, text="daily budget exceeded")
 
     ws = web.WebSocketResponse(heartbeat=30.0, max_msg_size=4 * 1024 * 1024)
     await ws.prepare(request)

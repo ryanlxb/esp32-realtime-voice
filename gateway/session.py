@@ -22,7 +22,7 @@ from .events import (AudioDelta, CancelAck, ProviderError, ResponseFinished,
                      ResponseStarted, SpeechStarted, SpeechStopped, Transcript,
                      VendorSession)
 from .opus_codec import OpusDecoder, OpusEncoder, Reframer
-from .usage import UsageMeter
+from .usage import DoubaoUsageTracker, UsageMeter, is_paid_provider
 from .ws_protocol import pack_binary, stt_msg, tts_msg
 
 log = logging.getLogger(__name__)
@@ -63,8 +63,9 @@ class DeviceSession:
         self._provider_factory = provider_factory
         self._meter = meter
 
-        self._call_start = time.monotonic()
-        self._video_seconds = 0.0
+        self._doubao_usage = DoubaoUsageTracker(
+            meter, self.gateway_session_id, cfg.doubao_video_max_gap_s)
+        self._budget_blocked = False
         self._t_last_uplink: float | None = None
         self._t_resp_trigger_uplink: float | None = None
         self._t_first_downlink: float | None = None
@@ -86,6 +87,8 @@ class DeviceSession:
     async def start(self) -> None:
         self.provider = self._provider_factory(self.cfg, self._ev_queue.put_nowait)
         await self.provider.connect()
+        if self.provider.name == "doubao":
+            self._doubao_usage.start()
         self._up_reframer = Reframer(self.provider.uplink_frame_bytes)
         self._tasks = [
             asyncio.create_task(self._uplink_sender()),
@@ -97,6 +100,8 @@ class DeviceSession:
     async def close(self) -> None:
         if self._closed:
             return
+        if self.provider and self.provider.name == "doubao":
+            self._doubao_usage.finish()
         self._closed = True
         self.session_state = "IDLE"
         self._up_queue.put_nowait(_CLOSE)
@@ -150,7 +155,8 @@ class DeviceSession:
     async def send_image(self, jpeg: bytes) -> None:
         if self.provider:
             await self.provider.send_image(jpeg)
-            self._video_seconds += 0.5  # 2fps assumption; refine after C-2 billing test
+            if self.provider.name == "doubao":
+                self._doubao_usage.on_image()
 
     # ---------- barge-in (local-first) ----------
 
@@ -191,8 +197,18 @@ class DeviceSession:
         if isinstance(ev, VendorSession):
             self.vendor_session_id = ev.vendor_session_id
         elif isinstance(ev, ResponseStarted):
-            if self._meter.budget_exceeded():
-                log.warning("daily budget exceeded — PoC continues; production must gate here")
+            if (self.cfg.budget_enforce and self.provider
+                    and is_paid_provider(self.provider.name)
+                    and (self._budget_blocked or self._meter.budget_exceeded())):
+                self._budget_blocked = True
+                log.warning("daily budget exceeded — blocking provider response")
+                if self.provider:
+                    await self.provider.cancel_response()
+                await self._send_json(tts_msg("stop", session_id=self.device_session_id))
+                self._speaking = False
+                self.playback = "STOPPED"
+                self.model = "IDLE"
+                return
             self.model = "RESPONDING"
             self.playback = "BUFFERING"
             self._t_resp_trigger_uplink = self._t_last_uplink
@@ -212,19 +228,24 @@ class DeviceSession:
                 packet = self._down_encoder.encode(chunk, self.cfg.downlink_frame_ms)
                 self._down_queue.put_nowait(("audio", packet))
         elif isinstance(ev, ResponseFinished):
-            usage = dict(ev.usage)
             if self.provider and self.provider.name == "doubao":
-                # per-minute billing approximation from session timers (C-2 pending)
-                usage = {"voice_seconds": time.monotonic() - self._call_start,
-                         "video_seconds": self._video_seconds}
-            cost = self._meter.record(self.provider.name if self.provider else "?",
-                                      self.gateway_session_id, usage)
+                cost = self._doubao_usage.settle("response")
+            else:
+                usage = dict(ev.usage)
+                cost = self._meter.record(self.provider.name if self.provider else "?",
+                                          self.gateway_session_id, usage)
             log.info("response finished, cost≈%.4f CNY (daily %.4f)", cost, self._meter.daily_total)
+            if (self.cfg.budget_enforce and self.provider
+                    and is_paid_provider(self.provider.name)
+                    and self._meter.budget_exceeded()):
+                self._budget_blocked = True
             self._down_queue.put_nowait(("finish", None))
         elif isinstance(ev, CancelAck):
             self._drain_down_queue()
             self._down_reframer.flush()
-            if ev.usage:
+            if self.provider and self.provider.name == "doubao":
+                self._doubao_usage.settle("cancel")
+            elif ev.usage:
                 self._meter.record(self.provider.name if self.provider else "?",
                                    self.gateway_session_id, ev.usage, kind="cancel")
             await self._send_json(tts_msg("stop", session_id=self.device_session_id))

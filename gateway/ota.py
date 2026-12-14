@@ -20,6 +20,8 @@ from aiohttp import web
 
 from .config import Config
 
+CHALLENGE_TTL_S = 600  # activation challenge lifetime (seconds)
+
 
 class DeviceRegistry:
     def __init__(self, cfg: Config):
@@ -48,6 +50,7 @@ class DeviceRegistry:
                 "token": uuid.uuid4().hex,
                 "code": f"{random.randint(0, 999999):06d}",
                 "challenge": uuid.uuid4().hex,
+                "challenge_created": time.time(),
                 "created": time.time(),
             }
             self.devices[client_id] = rec
@@ -62,6 +65,11 @@ class DeviceRegistry:
         )
         server_time = {"timestamp": int(time.time() * 1000), "timezone": "Asia/Shanghai"}
         if not rec["bound"]:
+            created = rec.get("challenge_created", rec.get("created", 0))
+            if not rec.get("challenge") or time.time() - created > CHALLENGE_TTL_S:
+                rec["challenge"] = uuid.uuid4().hex
+                rec["challenge_created"] = time.time()
+                self._save()
             return {
                 "server_time": server_time,
                 "activation": {
@@ -86,9 +94,18 @@ class DeviceRegistry:
             return False
         if rec["bound"]:
             return True
-        if challenge and challenge != rec["challenge"]:
+        if not challenge:
+            return False
+        if challenge != rec["challenge"]:
+            return False
+        created = rec.get("challenge_created", rec.get("created", 0))
+        if time.time() - created > CHALLENGE_TTL_S:
+            rec["challenge"] = uuid.uuid4().hex
+            rec["challenge_created"] = time.time()
+            self._save()
             return False
         rec["bound"] = True
+        rec["challenge"] = ""  # one-time use
         self._save()
         return True
 

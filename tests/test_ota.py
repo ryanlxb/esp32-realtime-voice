@@ -1,6 +1,9 @@
+import time
+
 import aiohttp
 
 from gateway.config import Config
+from gateway.ota import CHALLENGE_TTL_S, DeviceRegistry
 from gateway.server import create_app
 from aiohttp import web
 
@@ -58,3 +61,38 @@ async def test_activation_flow(tmp_path):
             assert "websocket" in d2 and "activation" not in d2
     finally:
         await runner.cleanup()
+
+
+def _registry(tmp_path):
+    cfg = Config(provider="mock", auto_activate=False,
+                 log_dir=tmp_path / "logs", data_dir=tmp_path / "data")
+    return DeviceRegistry(cfg)
+
+
+def test_activation_requires_non_empty_challenge(tmp_path):
+    reg = _registry(tmp_path)
+    rec = reg.get_or_create("c1")
+    assert not rec["bound"]
+
+    assert reg.activate("c1", None) is False
+    assert reg.activate("c1", "") is False
+    assert reg.activate("c1", "wrong") is False
+    assert not rec["bound"]
+
+    assert reg.activate("c1", rec["challenge"]) is True
+    assert rec["bound"]
+    assert rec["challenge"] == ""  # one-time use
+
+
+def test_activation_challenge_expires(tmp_path):
+    reg = _registry(tmp_path)
+    rec = reg.get_or_create("c1")
+    old = rec["challenge"]
+    rec["challenge_created"] = time.time() - CHALLENGE_TTL_S - 1
+
+    assert reg.activate("c1", old) is False
+    assert not rec["bound"]
+    assert rec["challenge"] != old  # expired challenge is rotated
+
+    assert reg.activate("c1", rec["challenge"]) is True
+    assert rec["bound"]
