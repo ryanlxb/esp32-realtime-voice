@@ -2,8 +2,8 @@
 
 > **目标场景（已确认）**：通用聊天/问答/陪聊（含小朋友陪聊）。同传非本次目标（见 reference-simultaneous-translation.md）。
 > **部署目标**：用户自有 **Mac mini M4 16GB** 承载 Gateway（服务器 ¥0）；语音主路径默认云端 Realtime；本地级联（SenseVoice + qwen2.5:3b-instruct + melo-TTS）为正式备选实验项。
-> **硬件（2026-12-14 更新）**：已下单 **99 元 ESP32-S3 N16R8 半成品套件**（自定义载板；MAX98357/INMP441 未焊；0.91" OLED；600mAh 电池），
-> 取代原“面包板 DIY / BOX-3 / Korvo-2”首发方案。采购与到货步骤见 `docs/hardware-procurement.md` §9。
+> **硬件（2026-12-14 更新）**：原 99 元一体板不支持收货，改为**面包板套件候选**（DevKitC N16R8 + MAX98357A + INMP441 + OLED 128×32 + 面包板/杜邦线）；
+> 板型已确认 **`bread-compact-wifi`**；卖家固件指向 `api.tenclass.net`，需自建固件改 OTA URL。采购与接线见 `docs/hardware-procurement.md` §10。
 
 状态：✅ 已完成（含测试） / 🔶 代码就绪待联调 / 🟡 进行中 / ⬜ 未开始
 
@@ -11,7 +11,7 @@
 
 - P2 轻量 Gateway + PC 闭环：✅ 完成（36 项测试；MBP 34 passed + 2 skipped，mini 需重跑）。
 - P2-L mini 本地模式：✅ 完成并实测（热态首响 ~1.5s、冷启动 ~3.2s、本地打断 ~0ms）。
-- P3 真机：🟡 硬件已下单，待收货；到货后先组装/焊接、确认板型、刷机、配网。
+- P3 真机：🟡 面包板套件候选，待确认价格/下单；板型已确认 `bread-compact-wifi`，到货后接线/刷机/配网。
 - P0 云端 A/B：⏸ 待百炼/火山语音 Key（用户要求提醒）。
 - P4 视频：⏸ 暂缓；当前套件无摄像头 FPC 座，需换 CAM 板。
 - P5 产品化：⬜ 未开始。
@@ -51,7 +51,7 @@
 | # | 任务 | 状态 | 备注 |
 |---|---|---|---|
 | 1.1 | 用卖家固件接官方 xiaozhi.me，记录基线体验（可选） | ⬜（待收货） | 先确认板子能正常跑，再重刷自建 Gateway |
-| 1.2 | 确认载板板型/引脚/固件版本，向卖家索取原理图/源码/焊接教程 | ⬜（待收货） | **取代原 C-3（Korvo-2 V3.1↔V3.0 配置核对）**；自定义载板必需 |
+| 1.2 | 核对商家 44 引脚接线/固件版本；板型已确认 `bread-compact-wifi` | ⬜（待收货） | **取代原 C-3（Korvo-2 V3.1↔V3.0 配置核对）**；无需自定义 board config |
 | 1.3 | 到货核对 BOM（N16R8、OLED、电池、开关）与外观 | ⬜（待收货） | 见 `docs/hardware-procurement.md` §9 |
 
 ## P2 轻量 Gateway（第 2–4 周，PC 闭环）
@@ -70,20 +70,20 @@
 | 2.10 | 三层 Session ID 持久化 + 120 分钟重建 + 摘要重建 | ⬜ |
 | 2.11 | 生产安全加固（鉴权/TLS/隔离/依赖扫描） | ⬜ |
 
-## P3 真机语音（第 4–7 周；硬件已下单）
+## P3 真机语音（第 4–7 周；面包板套件候选，待下单）
 
 | # | 任务 | 状态 | 备注 |
 |---|---|---|---|
-| 3.0 | 组装/焊接 MAX98357 + INMP441 到载板（按卖家教程；INMP441 注意方向） | ⬜（待收货） | 套件非全焊好；OLED/DevKitC 排针已焊 |
-| 3.1 | 确认载板板型/引脚/固件版本；索取原理图/源码 | ⬜（待收货） | 与 P1-1.2 合并执行 |
-| 3.1a | 按实际板型构建 xiaozhi 固件，`CONFIG_OTA_URL` 指向自建 Gateway；烧录 | ⬜ | `http://<mini-LAN-IP>:8000/xiaozhi/ota/` |
+| 3.0 | 面包板接线（按商家 44 引脚教程；INMP441 注意方向） | ⬜（待收货） | 排针/OLED 已焊；面包板+杜邦线 |
+| 3.1 | 核对商家接线图/卖家固件版本；板型已确认 `bread-compact-wifi` | ⬜（待收货） | 与 P1-1.2 合并执行 |
+| 3.1a | 构建 `bread-compact-wifi` 固件；刷前 `erase_flash` 清 NVS；`CONFIG_OTA_URL` 指向自建 Gateway | ⬜ | `http://<mini-LAN-IP>:8000/xiaozhi/ota/` |
 | 3.1b | 2.4GHz WiFi 配网（设备热点 + 网页/卖家教程）；验证 OTA/WS | ⬜ | ESP32-S3 不支持 5GHz；设备与 mini 同 LAN |
 | 3.2 | C-10：realtime 路径 AI 播音期间持续采集（抓包） | ⬜ | 当前硬件无 codec 回采；用软件 PCM 参考 AEC 验证持续采集 |
 | 3.3a | 软件参考 AEC POC（ESP-SR `AEC_MODE_FD_LOW_COST`；16k/32ms；播放 PCM 参考；对齐/重采样） | ⬜（待收货） | 见 `docs/aec-full-duplex-poc.md` |
 | 3.3b | AEC 测试矩阵（静音/正常/低声/高音量/连续 100 次插话；ERLE/近端损伤/CPU/RAM） | ⬜ | 验收门槛见 POC 文档 |
 | 3.3 | 弱网/重连/静音保活真机验证；VAD 定参 | ⬜ | AEC POC 通过后继续 |
 | 3.4 | 8h+24h soak、heap/最大连续块/DMA 内存监控 | ⬜ | |
-| 3.5 | 版本冻结清单（commit SHA/lock/板卡版本） | ⬜ | 记录卖家固件版本与载板 revision |
+| 3.5 | 版本冻结清单（commit SHA/lock/板卡版本） | ⬜ | 记录卖家固件版本与面包板套件 revision |
 
 ## P4 视频视觉（第 8–11 周；当前套件不支持）
 

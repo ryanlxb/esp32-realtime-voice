@@ -6,14 +6,15 @@
 
 ## 0. 结论
 
-> 2026-12-14 追加：用户决定购买 **99 元半成品套件**作为 MVP 真机（见 §9）；下表已更新，原面包板 DIY 方案保留为备选/学习方案。
+> 2026-12-14 更新：原 99 元一体板因不支持收货，已作废；改为**面包板套件候选**（商家文档已核对：官方 `bread-compact-wifi` 接线，N16R8/MAX98357A/INMP441/OLED 128×32）。见 §10。
 
 | 项 | 决定 |
 |---|---|
-| 路线 | **ESP32-S3 半成品套件（99 元）** 作为 MVP 真机；面包板 DIY 保留为备选（见 §9） |
-| 芯片 | **ESP32-S3**（不是 S31）；已确认模组为 **N16R8**（16MB Flash / 8MB PSRAM） |
-| 固件板型 | 待启动日志/卖家资料确认；已有板型直接复用，自定义板型需卖家提供原理图/引脚表 |
-| 摄像头 | 语音场景不做；**该套件无 FPC 摄像头座，不能直接接**；视频需求留到产品阶段换 CAM 板（见 §9） |
+| 路线 | **ESP32-S3 面包板套件**（官方 `bread-compact-wifi` 路线）作为 MVP 真机；原一体板作废 |
+| 芯片 | **ESP32-S3**（不是 S31）；模组 **N16R8**（16MB Flash / 8MB PSRAM） |
+| 固件板型 | **`bread-compact-wifi`**（0.91" 128×32 OLED）；卖家固件指向 `api.tenclass.net`，需自建固件改 OTA URL |
+| 摄像头 | 语音场景不做；**该套件无 FPC 摄像头座，不能直接接**；视频需求留到产品阶段换 CAM 板 |
+| AEC | 无 codec 回采；用 ESP-SR 软件参考 AEC（`AEC_MODE_FD_LOW_COST`），见 `docs/aec-full-duplex-poc.md` |
 | 外壳、多模式按键 | 产品阶段再做 |
 
 ## 1. 为什么是 S3 而不是 S31
@@ -221,7 +222,9 @@ idf.py -p /dev/cu.usbmodemXXXX flash monitor
 - MVP 不验证：外壳、模式键、内容安全体系、量产合规、商业化。
 - 相关文档：`docs/esp32-ai-realtime-device-solution-v1.2.1.md` §7（验收指标）、`docs/cloud-model-selection.md`（云端选型与计费）。
 
-## 9. 2026-12-14 追加：99 元半成品套件（决定购买）
+## 9. 2026-12-14 追加：99 元半成品套件（已作废）
+
+> 2026-12-14 更新：该一体板不支持收货，已作废；当前候选见 §10。
 
 用户看到一款 99 元的"AI 语音小智机械感裸露款（成品即用）"，卖家确认**支持自己刷固件、自己编程**，决定购买作为 MVP 真机，替代原面包板 DIY 的首发方案。
 
@@ -233,3 +236,41 @@ idf.py -p /dev/cu.usbmodemXXXX flash monitor
 - 到货验证：`esptool flash_id` 看 Flash；`idf.py monitor` 看启动日志里的板型名和 PSRAM。
 - 重刷路径：若为已有板型，直接构建并改 `CONFIG_OTA_URL=http://<mini-LAN-IP>:8000/xiaozhi/ota/`；若为自定义板型，向卖家要源码/原理图/引脚表后写 board config。
 - 摄像头：**不能直接加**。该板没有 FPC 座，S3 的 DVP 需要约 16–18 根飞线 + 24P 转接板；小智的摄像头板型 `bread-compact-wifi-s3cam` 是另一套硬件（N16R8 CAM 板 + OV3660 + ST7789，音频引脚也不同），官方明确普通 S3 + OLED/LCD 不能直接加摄像头变成该方案。视频需求留到产品阶段换 CAM 板或自定义板。
+
+## 10. 2026-12-14 追加：面包板套件候选（商家文档核对）
+
+原 99 元一体板不支持收货，改用面包板套件候选。商家 ZIP 文档已核对，内容与官方 `bread-compact-wifi` 路线一致。
+
+### 清单
+
+- ESP32-S3-DevKitC-1 **N16R8**（44 针，排针已焊）
+- **MAX98357A** 紫板（排针已焊）
+- **INMP441** 全向麦克风模块（排针焊接状态待确认）
+- 0.91" **128×32** SSD1306 OLED（已焊）
+- 8Ω 3W 带 2P 端子喇叭
+- 400 孔面包板 ×2、140 条杜邦线、6×5×5 轻触开关 ×10
+
+### 接线（商家 44 引脚教程，与官方 `bread-compact-wifi` 一致）
+
+| 模块 | 引脚 | 接开发板 |
+|---|---|---|
+| INMP441 | VDD / GND / WS / SCK / SD / L/R | 3V3 / GND / GPIO4 / GPIO5 / GPIO6 / GND |
+| MAX98357A | VIN / GND / DIN / BCLK / LRC | 3V3（商家图）/ GND / GPIO7 / GPIO15 / GPIO16 |
+| OLED | VCC / GND / SDA / SCL | 3V3 / GND / GPIO41 / GPIO42 |
+| 音量键 | + / − | GPIO40 / GPIO39，另一端 GND |
+| BOOT | 对话/唤醒/重置 WiFi | GPIO0（板载） |
+
+- 商家图用 **3.3V 给 MAX98357A VIN**；官方教程常用 5V。3.3V 音量小一些，但 AEC 更友好；不够响再改 5V。
+- **INMP441 方向**：按商家 PDF 的“传感器朝上/朝下”对应接线图；接反会导致无声/噪声。
+
+### 卖家固件与配网
+
+- 卖家固件是官方 xiaozhi **v0.3.0 WiFi** 版：OTA `https://api.tenclass.net/xiaozhi/ota/`、WS `wss://api.tenclass.net/xiaozhi/v1/`。
+- 要连我们的 Gateway，必须**自建 `bread-compact-wifi` 固件**，把 `CONFIG_OTA_URL` 指向 `http://<mini-LAN-IP>:8000/xiaozhi/ota/`。
+- 刷自建固件前建议 `esptool erase_flash`，清掉 NVS 里可能残留的 `wifi.ota_url`，否则可能仍连官方服务器。
+- 配网：AP `Xiaozhi-XXXXXX`，浏览器 `http://192.168.4.1`，只支持 2.4GHz；iPhone 热点要开“最大兼容性”。
+
+### 状态
+
+- 价格/下单待确认；INMP441 排针焊接、USB 数据线是否包含待问卖家。
+- 板型已确认 `bread-compact-wifi`（128×32 OLED）；无需自定义 board config。

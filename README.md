@@ -19,9 +19,9 @@
 |---|---|---|
 | **P2 轻量 Gateway + PC 闭环** | ✅ 完成 | OTA/激活/hello、Opus↔PCM 双向转码、双工、打断、usage；PC 模拟器闭环 |
 | **P2-L 本地模式（mini）** | ✅ 完成 | SenseVoice + qwen2.5:3b-instruct + melo-vits；launchd 常驻；按需启停 |
-| **P3 真机语音** | 🟡 硬件已下单 | 99 元 ESP32-S3 **N16R8** 半成品套件；待收货 → 焊接/刷机/配网/验证 |
+| **P3 真机语音** | 🟡 面包板套件候选 | ESP32-S3 **N16R8** + MAX98357A + INMP441 + OLED 128×32；待确认价格/下单 → 接线/刷机/配网/验证 |
 | **P0 云端 A/B** | ⏸ 待 Key | 百炼/火山语音 Key 未申请（用户 2026-12-13 要求提醒） |
-| **P4 视频视觉** | ⏸ 暂缓 | 当前 99 元板无摄像头 FPC 座；产品阶段换 CAM 板 |
+| **P4 视频视觉** | ⏸ 暂缓 | 当前面包板套件无摄像头 FPC 座；产品阶段换 CAM 板 |
 | **P5 Agent/产品化** | ⬜ 未开始 | 外壳、多模式按键、内容安全、量产合规 |
 
 **已验证（2026-12-13，mini）**：
@@ -34,8 +34,8 @@
 **未验证 / 待外部输入**：
 
 - 豆包、千问适配器**从未用真实 Key 联调**；豆包音色 ID `zh_female_vv_jupiter_bigtts` 未在线验证。
-- 真机未到货：AEC、弱网、重连、DMA/heap、realtime 路径持续采集（C-10）均待 P3。
-- 99 元套件的**板型/引脚/固件版本**待卖家提供或到货后从启动日志确认。
+- 真机未到货/待下单：AEC、弱网、重连、DMA/heap、realtime 路径持续采集（C-10）均待 P3。
+- 面包板套件的**板型已确认 `bread-compact-wifi`**；INMP441 排针焊接、USB 数据线、价格待确认。
 
 ## 3. 需求边界
 
@@ -181,26 +181,30 @@ launchctl load ~/Library/LaunchAgents/com.xiaozhi.gateway.plist
 **诚实声明**：本地级联音色偏机械、聊天智商一般；儿童内容安全目前靠系统提示词（`LOCAL_CHILD_MODE`），
 **无云端级审核护栏**。正式给小朋友用前需补过滤层或与云端方案对比（P0）。
 
-## 8. 硬件：99 元 ESP32-S3 套件（2026-12-14 已下单）
+## 8. 硬件：ESP32-S3 面包板套件（2026-12-14 候选）
 
-- **购买链接**：<https://mobile.yangkeduo.com/>（拼多多，用户提供；参数以卖家页面为准）。
-- **套件内容**：ESP32-S3-DevKitC-1 **N16R8（排针已焊）**、AI 小智 PCB 续航主板 1.0、**MAX98357 功放（未焊）**、
-  **INMP441 麦克风（未焊，注意方向）**、0.91" OLED（已焊）、腔体喇叭、5V 充放电模块、600mAh 3.7V 锂电池、按键/拨动开关/排母等。
-- **注意**：不是全焊好；MAX98357 和 INMP441 需要按卖家教程焊到载板上（INMP441 别焊反）。
-- **联网**：ESP32-S3 只支持 **2.4GHz WiFi**；首次上电进入配网模式（设备热点 + 网页填 SSID/密码，
-  具体入口以卖家教程/固件版本为准）。设备与 mini 必须在同一 LAN，才能访问 `http://<mini-LAN-IP>:8000/xiaozhi/ota/`。
-- **摄像头**：该板**无 FPC 摄像头座**，不能直接接；S3 的 DVP 需要约 16–18 根飞线 + 24P 转接板，
-  且小智的 `bread-compact-wifi-s3cam` 是另一套硬件（CAM 板 + OV3660 + ST7789，音频引脚不同）。
-  视频留到产品阶段换 CAM 板。
-- **AEC/全双工**：无 codec 回采，但可用 ESP-SR **软件参考 AEC**（`AEC_MODE_FD_LOW_COST`，16kHz/32ms，
-  1 麦 + 1 参考；模块约 30.9KB 内部 RAM + 90KB PSRAM、6.28ms/帧、19.6% CPU）。先做 POC，
+> 原 99 元一体板不支持收货，已作废；当前候选是面包板套件，商家文档已核对为官方 `bread-compact-wifi` 接线。
+
+- **套件内容**：ESP32-S3-DevKitC-1 **N16R8（44 针，排针已焊）**、**MAX98357A 紫板（排针已焊）**、
+  **INMP441（排针焊接状态待确认）**、0.91" **128×32** SSD1306 OLED（已焊）、8Ω 3W 喇叭、
+  400 孔面包板 ×2、140 条杜邦线、6×5×5 轻触开关 ×10。
+- **固件板型**：官方 **`bread-compact-wifi`**（128×32 OLED），引脚与官方教程一致。
+- **接线**：INMP441 VDD/GND/WS/SCK/SD/L/R → 3V3/GND/GPIO4/GPIO5/GPIO6/GND；
+  MAX98357A VIN/GND/DIN/BCLK/LRC → 3V3（商家图，官方常用 5V）/GND/GPIO7/GPIO15/GPIO16；
+  OLED VCC/GND/SDA/SCL → 3V3/GND/GPIO41/GPIO42；音量键 GPIO40/39；BOOT GPIO0。
+- **INMP441 方向**：按商家 PDF 的“传感器朝上/朝下”对应接线图；接反会无声/噪声。
+- **卖家固件**：官方 xiaozhi **v0.3.0 WiFi** 版，OTA `https://api.tenclass.net/xiaozhi/ota/`；
+  要连我们的 Gateway，必须自建 `bread-compact-wifi` 固件，把 `CONFIG_OTA_URL` 指向
+  `http://<mini-LAN-IP>:8000/xiaozhi/ota/`。刷前建议 `esptool erase_flash` 清 NVS 里的 `wifi.ota_url`。
+- **联网**：ESP32-S3 只支持 **2.4GHz WiFi**；配网 AP `Xiaozhi-XXXXXX`，浏览器 `http://192.168.4.1`。
+- **AEC/全双工**：无 codec 回采，但可用 ESP-SR 软件参考 AEC（`AEC_MODE_FD_LOW_COST`）；先做 POC，
   效果不足再换带 codec 回采的板。详见 [`docs/aec-full-duplex-poc.md`](docs/aec-full-duplex-poc.md)。
+- **摄像头**：该套件无 FPC 摄像头座，不能直接接；视频留到产品阶段换 CAM 板。
 - **到货步骤**：
-  1. `esptool flash_id` 看 Flash；`idf.py monitor` 看启动日志里的板型名和 PSRAM。
-  2. 向卖家要**板型名/原理图/引脚表**（自定义载板必需）。
-  3. 按实际板型构建 xiaozhi 固件，改 `CONFIG_OTA_URL=http://<mini-LAN-IP>:8000/xiaozhi/ota/`。
-  4. 烧录 → 2.4GHz 配网 → 验证 OTA/WS → 进入 P3 真机验证。
-- 采购细节、比价、备选面包板方案见 [`docs/hardware-procurement.md`](docs/hardware-procurement.md) §9。
+  1. 按商家 44 引脚教程接线；`esptool flash_id` 看 Flash；`idf.py monitor` 看启动日志里的板型名和 PSRAM。
+  2. 可选：先烧卖家 `merged-binary.bin` 验证硬件；再 `erase_flash` 烧自建 `bread-compact-wifi` 固件。
+  3. 2.4GHz 配网 → 验证 OTA/WS → 进入 P3 真机验证。
+- 采购细节、接线图、卖家固件信息见 [`docs/hardware-procurement.md`](docs/hardware-procurement.md) §10。
 
 ## 9. 目录与文档地图
 
@@ -235,9 +239,10 @@ docs/
 
 **已完成（2026-12-14）**：P0 代码修复——Doubao 区间计费、日预算硬熔断 + 重启恢复、Activation challenge 校验；36 项测试。
 
-1. **收货/验货**：按 BOM 核对；按卖家教程焊 MAX98357 + INMP441。
-2. **确认板型/引脚**：向卖家要原理图/引脚表；跑 `esptool flash_id` + `idf.py monitor`。
-3. **刷机/配网**：按实际板型构建固件，`CONFIG_OTA_URL` 指向 mini；2.4GHz 配网；验证 OTA/WS。
+1. **确认购买/收货/验货**：按 BOM 核对；按商家 44 引脚教程接线（INMP441 注意方向）。
+2. **确认板型/引脚**：板型已确认 `bread-compact-wifi`；跑 `esptool flash_id` + `idf.py monitor`。
+3. **刷机/配网**：构建 `bread-compact-wifi` 固件；刷前 `erase_flash` 清 NVS；`CONFIG_OTA_URL` 指向 mini；
+   2.4GHz 配网；验证 OTA/WS。
 4. **P3 真机验证**：先做软件参考 AEC POC（见 [`docs/aec-full-duplex-poc.md`](docs/aec-full-duplex-poc.md)），
    再验证弱网/重连/静音保活/VAD 定参；8h+24h soak；记录首响/打断/内存。
 5. **P0 云端 A/B**：申请百炼/火山语音 Key，demo 页同页对比 local/doubao/qwen，定主备。
